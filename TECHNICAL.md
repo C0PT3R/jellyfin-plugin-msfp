@@ -106,8 +106,8 @@ The plugin is the five DLLs build.yaml lists, in `out`:
 `Msfp.Describe.dll` and `BouncyCastle.Cryptography.dll`
 (Jellyfin's own, and what ASP.NET Core brings, stay out). Copy them into a
 folder under Jellyfin's `plugins` directory and restart Jellyfin. It is
-built against Jellyfin 12.2 (`targetAbi` 12.2.0.0) and works with 12.2
-and later.
+built against Jellyfin 12.0 (`targetAbi` 12.0.0.0) and works with 12.0
+and later (0.11 and earlier: 12.2 and later).
 
 ## Releases and Jellyfin versions
 
@@ -121,11 +121,11 @@ item's previews listed by source ID), and that Jellyfin's log holds no
 error of its own. That extras each keep their own presentation key in
 Jellyfin's lists needs a paired server's titles: it is checked live.
 CI runs it for every Jellyfin the plugin supports, listed in
-`.github/workflows/jellyfin-check.yml` (12.2, 12.3 and 12.4 on
-2026-11-19; each new Jellyfin release is added there). The viewing and
+`.github/workflows/jellyfin-check.yml` (12.0 to 12.4 since
+2026-11-28; each new Jellyfin release is added there). The viewing and
 serving sides were also tried live across versions: a 12.4 server
 playing from a 12.2 one and from a 12.3 one (subtitles, PGS, previews,
-the busy answer). All three ship the same SkiaSharp (3.119.4), which the
+the busy answer). 12.0 to 12.4 all ship the same SkiaSharp (3.119.4), which the
 plugin compiles against for preview sheets.
 
 A tag `v<x.y.z>` matching the project's version (`<Version>` in the

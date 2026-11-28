@@ -31,7 +31,7 @@ public class SkeletonTests
         Assert.Contains("- \"Msfp.Engine.dll\"", manifest);
         Assert.Contains("- \"Msfp.Protocol.dll\"", manifest);
         Assert.Contains("- \"BouncyCastle.Cryptography.dll\"", manifest);
-        Assert.Contains("targetAbi: \"12.2.0.0\"", manifest);
+        Assert.Contains("targetAbi: \"12.0.0.0\"", manifest);
     }
 
     [Fact]

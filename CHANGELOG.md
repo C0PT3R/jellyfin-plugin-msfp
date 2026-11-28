@@ -4,6 +4,11 @@ What changed in each release of MSFP Federation for Jellyfin, for the
 owners of the servers it runs on. Each release's notes on GitHub are its
 section here.
 
+## Unreleased
+
+**Jellyfin 12.0 or later** (was 12.2): the plugin is built against
+Jellyfin 12.0 and checked on 12.0 to 12.4.
+
 ## 0.11.1 (2026-11-24)
 
 **Fixed:** after an update from 0.10.x, titles from paired servers

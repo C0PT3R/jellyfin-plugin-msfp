@@ -60,7 +60,7 @@ A few friends can also form a **group**. Instead of manually pairing every serve
 
 ## What you need
 
-- Jellyfin 12.2 or later.
+- Jellyfin 12.0 or later.
 - A publicly reachable HTTPS address for your Jellyfin server, just as when accessing it away from home.
 - Another server running this plugin or a compatible MSFP implementation, such as [Overfin](https://github.com/Overfin/server).
 

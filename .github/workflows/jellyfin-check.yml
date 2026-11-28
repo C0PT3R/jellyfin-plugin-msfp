@@ -1,4 +1,4 @@
-# The built plugin in each Jellyfin it supports, from 12.2 to the latest:
+# The built plugin in each Jellyfin it supports, from 12.0 to the latest:
 # loaded, its services started, no error of its own (tools/check-jellyfin.py).
 # Called by CI and by the release, with the plugin built by them. A new
 # Jellyfin release is added to the list below.
@@ -17,6 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         image:
+          - jellyfin/jellyfin:12.0.20260908-012347
+          - jellyfin/jellyfin:12.1.20260915-010956
           - jellyfin/jellyfin:12.2.20261005-225228
           - jellyfin/jellyfin:12.3.20261023-013714
           - jellyfin/jellyfin:12.4.20261026-211555
