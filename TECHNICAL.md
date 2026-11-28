@@ -351,11 +351,12 @@ extras of the title it belongs to, among the owner's own titles
   ancestors include its season. An episode of the owner's that Jellyfin
   put in the plugin's season (a new file of a flat series, by its
   number) is let go of it first (its season left empty for Jellyfin's
-  next refresh of the series, which is asked for); a missing episode
-  (TheTVDB plugin's, which Jellyfin places under the season of its
-  number, the plugin's too) goes with it and comes back at that refresh;
-  with anything else of the owner's under it, the series or season stays
-  until a later pass.
+  next refresh of the series, which is asked for); what Jellyfin made
+  under it with no file (TheTVDB plugin's missing episodes and their
+  seasons, placed under the season or series of their number, the
+  plugin's too) goes with it and comes back at that refresh; with any
+  other file of the owner's under it, the series or season stays until a
+  later pass.
 
 Each stand-in:
 

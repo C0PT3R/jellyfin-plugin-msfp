@@ -740,6 +740,7 @@ public sealed class StandIns : IHostedService, IDisposable
     // only if the owner's libraries of that kind all go.
     private async Task RemoveOldLibrariesAsync(Plugin plugin, Target films, Target series)
     {
+        var removals = new List<(Shelf Shelf, Target Target, string Dir, VirtualFolderInfo Old)>();
         foreach (var (shelf, target) in new[] { (Shelf.Films, films), (Shelf.Series, series) })
         {
             var dir = FolderOf(plugin.DataFolderPath, shelf);
@@ -756,8 +757,16 @@ public sealed class StandIns : IHostedService, IDisposable
                 continue;
             }
 
+            removals.Add((shelf, target, dir, old));
+        }
+
+        // Jellyfin's refresh after the last only: two at once both redraw
+        // the libraries' collage, and one fails on the other's file.
+        for (var i = 0; i < removals.Count; i++)
+        {
+            var (shelf, target, dir, old) = removals[i];
             _log.LogInformation("MSFP: library {Name} removed, the paired servers' titles being in {Target} now", old.Name, target.Name);
-            await _library.RemoveVirtualFolder(old.Name, true).ConfigureAwait(false);
+            await _library.RemoveVirtualFolder(old.Name, i == removals.Count - 1).ConfigureAwait(false);
             var made = Made();
             if (shelf == Shelf.Films)
             {
@@ -1014,13 +1023,14 @@ public sealed class StandIns : IHostedService, IDisposable
 
     // Before a stand-in series or season goes: Jellyfin deletes with an item
     // everything that has it among its ancestors, and an episode's include
-    // its season (Episode.GetAncestorIds). An episode of the owner's that
-    // Jellyfin placed in the plugin's season (a flat series' new file, by
+    // its season (Episode.GetAncestorIds). An episode file of the owner's
+    // that Jellyfin put in the plugin's season (a flat series' new file, by
     // its number) is let go of it first, its season left for Jellyfin's
-    // next refresh of the series to give; a missing episode (TheTVDB
-    // plugin's) goes with it, made again by that refresh. Anything else of
-    // the owner's under it, or one of the paired servers' still wanted: the
-    // folder stays this pass. True when it can go.
+    // next refresh of the series to give. What Jellyfin made there with no
+    // file (TheTVDB plugin's missing episodes and their seasons) goes with
+    // it, made again by that refresh. Any other file of the owner's under
+    // it, or one of the paired servers' still wanted: the folder stays this
+    // pass. True when it can go.
     private async Task<bool> ReleaseAsync(Folder folder, List<BaseItem> gone, HashSet<Guid> refresh, CancellationToken ct)
     {
         var going = gone.Select(i => i.Id).ToHashSet();
@@ -1032,23 +1042,29 @@ public sealed class StandIns : IHostedService, IDisposable
                 continue;
             }
 
-            if (under is Episode { IsVirtualItem: true, Path: null or "" } missing)
+            var series = under is IHasSeries h ? h.SeriesId : Guid.Empty;
+            if (under.IsFileProtocol)
             {
-                // A missing episode (TheTVDB plugin's), Jellyfin's to make
-                // again under the season of its number at its next refresh
-                // of the series: goes with it.
-                refresh.Add(missing.SeriesId);
-                continue;
+                if (_library.GetItemById(under.Id) is Episode { } episode
+                    && episode.SeasonId == folder.Id && episode.ParentId != folder.Id && episode.GetParent() is { } parent)
+                {
+                    _log.LogInformation("MSFP: {Path} let go of a paired server's season, Jellyfin's to come", episode.Path);
+                    episode.SeasonId = Guid.Empty;
+                    episode.SeasonName = null;
+                    await _library.UpdateItemAsync(episode, parent, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
+                    refresh.Add(episode.SeriesId);
+                    continue;
+                }
             }
-
-            if (!PairedSources.IsStandIn(under) && _library.GetItemById(under.Id) is Episode { } episode
-                && episode.SeasonId == folder.Id && episode.ParentId != folder.Id && episode.GetParent() is { } parent)
+            else if (!PairedSources.IsStandIn(under))
             {
-                _log.LogInformation("MSFP: {Path} let go of a paired server's season, Jellyfin's to come", episode.Path);
-                episode.SeasonId = Guid.Empty;
-                episode.SeasonName = null;
-                await _library.UpdateItemAsync(episode, parent, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
-                refresh.Add(episode.SeriesId);
+                // Jellyfin's own, with no file: made again by its refresh
+                // of the owner's series (none when the series goes too).
+                if (series != Guid.Empty && series != folder.Id)
+                {
+                    refresh.Add(series);
+                }
+
                 continue;
             }
 
