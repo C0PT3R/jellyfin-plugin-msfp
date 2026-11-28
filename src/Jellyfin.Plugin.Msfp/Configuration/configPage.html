@@ -133,10 +133,25 @@
                     </div>
                     <div class="msfpHeading"><h3>Their titles on your server</h3></div>
                     <div class="fieldDescription" id="MsfpPaired"></div>
-                    <div class="fieldDescription">Users who see all libraries see them; for the others, tick them in each user's library access.</div>
+                    <div class="inputContainer" id="MsfpFilmsLibraryBlock" hidden>
+                        <label class="inputLabel inputLabelUnfocused" for="MsfpFilmsLibrary">Their films go into</label>
+                        <select is="emby-select" id="MsfpFilmsLibrary" class="emby-select-withcolor emby-select"></select>
+                        <div class="fieldDescription">One of your films libraries: they sit there among your own films.</div>
+                    </div>
+                    <div class="inputContainer" id="MsfpSeriesLibraryBlock" hidden>
+                        <label class="inputLabel inputLabelUnfocused" for="MsfpSeriesLibrary">Their series go into</label>
+                        <select is="emby-select" id="MsfpSeriesLibrary" class="emby-select-withcolor emby-select"></select>
+                        <div class="fieldDescription">One of your series libraries. Episodes of a series you have go into yours, whatever this says.</div>
+                    </div>
+                    <div class="fieldDescription">Your users see them as they see that library, or your series: who has access to it sees them, within their parental controls.</div>
                     <div class="msfpActions">
                         <button is="emby-button" type="button" id="MsfpPairedAgain" class="raised emby-button" style="display:none"><span>Make the libraries again</span></button>
                     </div>
+                    <details class="msfpFold" id="MsfpFromBlock" hidden>
+                        <summary>What each server provides</summary>
+                        <div class="fieldDescription">Only you see this: on your users' screens their titles look like your own.</div>
+                        <div id="MsfpFrom" class="msfpList"></div>
+                    </details>
                 </div>
 
                 <div class="msfpPanel" data-panel="groups" hidden>
@@ -696,17 +711,64 @@
             }
 
             function msfpPaired() {
+                msfpPairedLibraries();
+                msfpPairedFrom();
                 ApiClient.getJSON(ApiClient.getUrl('Msfp/Paired')).then(function (r) {
                     var parts = [];
-                    if (r.Films === 'ready') parts.push(msfpNum(r.FilmCount) + ' films in "' + (r.FilmsName || 'Films from paired servers') + '"');
-                    if (r.Series === 'ready') parts.push(msfpNum(r.SeriesCount) + ' series (' + msfpNum(r.EpisodeCount) + ' episodes) in "' + (r.SeriesName || 'Series from paired servers') + '"');
+                    if (r.Films === 'ready') parts.push(msfpPlural(r.FilmCount, 'film') + ' in "' + (r.FilmsName || 'Films from paired servers') + '"');
+                    if (r.Series === 'ready') parts.push(msfpPlural(r.SeriesCount, 'series', 'series') + ' (' + msfpPlural(r.EpisodeCount, 'episode') + ') in "' + (r.SeriesName || 'Series from paired servers') + '"' + (r.SeriesOurs ? '' : ' and your own series'));
                     var removed = r.Films === 'removed' || r.Series === 'removed';
                     var making = r.Films === 'making' || r.Series === 'making';
                     document.querySelector('#MsfpPaired').textContent = parts.length ? parts.join(', ') + '.' :
-                        removed ? 'Their libraries on your server were removed.' : making ? 'Their libraries are being made on your server.' : 'Nothing yet: their titles show once you show some of their libraries.';
+                        removed ? 'Their libraries on your server were removed.' : making ? 'Their titles show after the first scan of the library they go into.' : 'Nothing yet: their titles show once you show some of their libraries.';
                     document.querySelector('#MsfpPairedAgain').style.display = removed ? '' : 'none';
                 }, function () { document.querySelector('#MsfpPaired').textContent = "Their titles on your server couldn't be read."; });
             }
+            // The library each kind goes into: one of yours (the first by
+            // default); none to choose when you have no library of that kind
+            // (the plugin's own is used).
+            function msfpPairedLibraries() {
+                ApiClient.getJSON(ApiClient.getUrl('Msfp/Paired/Libraries')).then(function (r) {
+                    [['Films', r.films], ['Series', r.series]].forEach(function (k) {
+                        var select = document.querySelector('#Msfp' + k[0] + 'Library');
+                        select.innerHTML = '';
+                        k[1].libraries.forEach(function (l, i) {
+                            var o = document.createElement('option');
+                            o.value = i === 0 ? '' : l.id;
+                            o.textContent = l.name + (i === 0 ? ' (the first)' : '');
+                            o.selected = i === 0 ? !k[1].libraries.some(function (x, j) { return j > 0 && x.id === k[1].chosen; }) : l.id === k[1].chosen;
+                            select.appendChild(o);
+                        });
+                        document.querySelector('#Msfp' + k[0] + 'LibraryBlock').hidden = k[1].libraries.length < 2;
+                    });
+                });
+            }
+            function msfpChooseLibraries() {
+                msfpPost('Msfp/Paired/Libraries', {
+                    films: document.querySelector('#MsfpFilmsLibrary').value,
+                    series: document.querySelector('#MsfpSeriesLibrary').value
+                }).then(msfpPaired, msfpPaired);
+            }
+            document.querySelector('#MsfpFilmsLibrary').addEventListener('change', msfpChooseLibraries);
+            document.querySelector('#MsfpSeriesLibrary').addEventListener('change', msfpChooseLibraries);
+
+            // What each paired server provides, for you alone.
+            function msfpPairedFrom() {
+                ApiClient.getJSON(ApiClient.getUrl('Msfp/Paired/Titles')).then(function (servers) {
+                    var list = document.querySelector('#MsfpFrom');
+                    list.innerHTML = '';
+                    servers.forEach(function (p) {
+                        var titles = p.Films.map(function (t) { return t.Name + (t.Year ? ' (' + t.Year + ')' : ''); })
+                            .concat(p.Series.map(function (t) {
+                                return t.Name + (t.Year ? ' (' + t.Year + ')' : '') + ': ' + msfpPlural(t.Episodes, 'episode') + (t.Yours ? ', in your series' : '');
+                            }));
+                        var head = msfpPlural(p.Films.length, 'film') + ', ' + msfpPlural(p.Series.length, 'series', 'series');
+                        list.appendChild(msfpItem([[msfpEl('strong', null, p.Name)], [msfpEl('div', 'msfpSub', head), msfpEl('div', null, titles.join(' · '))]], []));
+                    });
+                    document.querySelector('#MsfpFromBlock').hidden = servers.length === 0;
+                }, function () { document.querySelector('#MsfpFromBlock').hidden = true; });
+            }
+
             document.querySelector('#MsfpPairedAgain').addEventListener('click', function () {
                 msfpPost('Msfp/Paired/MakeAgain').then(msfpPaired, msfpPaired);
             });

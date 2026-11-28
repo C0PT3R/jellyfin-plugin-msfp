@@ -6,6 +6,28 @@ section here.
 
 ## Unreleased
 
+**Paired servers' titles are in your own libraries.** A film or a series
+you don't have goes into your films or series library (the first one;
+the plugin's page lets you choose another), among your own titles. An
+episode of a series you have goes into your series, under your season of
+its number, so a series you hold in part shows once, its episodes in
+order. A season only paired servers have is one of the plugin's, with no
+file: nothing is written beside your files for it (Jellyfin saves a
+season's poster into the series' folder when the library saves artwork
+into media folders; the plugin moves it straight into Jellyfin's own
+metadata folder).
+
+At the first start after the update, every title of the two libraries
+"Films from paired servers" and "Series from paired servers" moves into
+yours, keeping what your users did with it (watched, position,
+favourites), its previews and extras; the two libraries are then
+removed. Your users see the titles as they see the library, or the
+series, they are in. A server with no films library (or no series
+library) still gets the plugin's own for that kind, as before.
+
+**What each paired server provides** is listed on the plugin's page, for
+you alone: on your users' screens their titles look like your own.
+
 **Jellyfin 12.0 or later** (was 12.2): the plugin is built against
 Jellyfin 12.0 and checked on 12.0 to 12.4.
 

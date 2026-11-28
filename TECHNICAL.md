@@ -114,7 +114,7 @@ and later (0.11 and earlier: 12.2 and later).
 `tools/check-jellyfin.py IMAGE PLUGIN_DIR` starts a throwaway Jellyfin
 of that image with the plugin and checks that it is loaded and Active,
 that its API and configuration page answer, that its two libraries are
-made and it registers no channel, that what it relies on in Jellyfin is
+made (a throwaway Jellyfin has no library of its own) and it registers no channel, that what it relies on in Jellyfin is
 there (the hand-over filter's controllers and actions, PlaybackInfo and
 the universal audio route, the special features and trailers lists, an
 item's previews listed by source ID), and that Jellyfin's log holds no
@@ -300,11 +300,64 @@ once" counts them as paired servers').
 
 ## Paired servers' titles
 
-The plugin makes two libraries, "Films from paired servers" and "Series
-from paired servers" (named in the server's language; a name changed by
-the owner stays), over folders in its data folder that hold only a
-README. In them, a stand-in for each film and episode read of a paired
-server, with the extras of the title it belongs to:
+A stand-in for each film and episode read of a paired server, with the
+extras of the title it belongs to, among the owner's own titles
+(DESIGN-NOTES, "Step 4"):
+
+- **A film or a series nobody here holds** goes into the library the
+  owner chose for its kind on the plugin's page (stored as its Jellyfin
+  item ID; empty, or a library that's gone: the first films or series
+  library as Jellyfin lists them), at its first folder.
+- **An episode of a series the owner holds** (by TMDB, then TheTVDB ID;
+  of two such series, the one with most of the owner's episodes) goes
+  into that series: under the owner's season of its number when that
+  season has a folder, or holds one of the owner's episodes (Jellyfin's
+  season of a flat series; the episode then sits under the series, as
+  Jellyfin keeps a flat series' episodes, and Jellyfin's next refresh of
+  the series makes the season when it has none yet); else under a season
+  of the plugin's (`msfp://…/s2`, no file). Jellyfin saves the images of
+  a season with no folder into its series' folder when the library saves
+  artwork into media folders (`ImageSaver`, the plugin's season too): the
+  plugin moves such an image, written in the last 2 minutes and named as
+  Jellyfin names it there (`season02-poster.jpg`...), into the season's
+  own metadata folder as soon as Jellyfin has saved the item, so that
+  nothing stays beside the owner's files for a season they don't hold
+  (an older file there is the owner's, left). When the owner gets an
+  episode of such a season, the plugin's season goes at its next pass and
+  the paired episodes go under the owner's.
+- **Only a server with no library of a kind** gets one of the plugin's:
+  "Films from paired servers" or "Series from paired servers" (named in
+  the server's language; a name changed by the owner stays), over a
+  folder in its data folder that holds only a README (0.11 and earlier
+  made both for every server).
+  Once the owner has a library of that kind, its titles move there and it
+  is removed. This is also the update from 0.11: at the first pass, every
+  stand-in of the two libraries moves into the owner's (the same item:
+  its ID, users' data, sources, previews, extras), a stand-in series of a
+  show the owner holds is emptied into theirs and removed (its seasons
+  moved or replaced by the owner's, its users' data on the owner's
+  series), then the two libraries are removed.
+- **A move** saves the item under its new parent, then its seasons and
+  episodes again, parents first: Jellyfin works out a saved item's
+  ancestors (which library it's in, for users' access), not its
+  children's. A stand-in found under another parent than it should be is
+  moved at each pass, wherever it is: after an update, a library chosen
+  or removed (a stand-in series under a removed library's folder isn't
+  deleted by Jellyfin, which deletes only what has a file path; the
+  owner's series and the stand-in episodes in it are, at Jellyfin's next
+  scan, and made again by the next pass with the same IDs).
+- **Before a stand-in series or season goes**: Jellyfin deletes with an
+  item everything that has it among its ancestors, and an episode's
+  ancestors include its season. An episode of the owner's that Jellyfin
+  put in the plugin's season (a new file of a flat series, by its
+  number) is let go of it first (its season left empty for Jellyfin's
+  next refresh of the series, which is asked for); a missing episode
+  (TheTVDB plugin's, which Jellyfin places under the season of its
+  number, the plugin's too) goes with it and comes back at that refresh;
+  with anything else of the owner's under it, the series or season stays
+  until a later pass.
+
+Each stand-in:
 
 - **No file.** Its path is `msfp://paired/` and its MSFP key
   (`msfp://paired/movie/tmdb/949`, `.../series/tmdb/1920/e127683`), so
@@ -336,11 +389,14 @@ server, with the extras of the title it belongs to:
   extras of the stand-in they belong to, each with its own presentation
   key so that Jellyfin lists them all; theme songs and videos only when
   "Play paired servers' theme songs and videos" is on (off by default).
+  A paired server's extras of a series the owner holds aren't shown: the
+  series is the owner's, with its own.
 
 One stand-in per title, whatever the number of peers holding it. None
 for a film this server holds itself, nor for an episode of a series it
 holds (by TMDB's episode ID where the plugin's identification mapped it,
-by its numbers otherwise): a series held in part shows in both places.
+by its numbers otherwise): a series held in part shows once, the paired
+servers' episodes in the owner's series.
 A stand-in goes when no paired server lists the title any more (the
 pairing ended, the library stopped being read, the title gone), when
 this server gets the title itself, or after 7 days without hearing from
@@ -354,12 +410,23 @@ the local items sharing its keys, with Jellyfin's own merge (per user,
 the latest played wins), then saves it again per user so that
 Jellyfin's cache and its clients see it. The other way, a stand-in made
 again gets the local copy's user data from Jellyfin itself (a new item).
-Federation off empties both libraries, which stay. A library its owner
-removes isn't made again until the page's "Make the libraries again".
+Federation off removes the stand-ins; the plugin's own libraries, where
+there are any, stay. One of them its owner removes isn't made again until
+the page's "Make the libraries again".
 
 Kept in step 30 seconds after a reading of a peer's catalog, the end of a
 pairing, or a change to this server's films and series settles, and every
-hour. The two libraries are never offered to peers.
+hour. Stand-ins are never offered to peers (nor the plugin's own
+libraries), nor identified: the catalog, the copies and the
+identification skip them by their path.
+
+The page lists, for the owner alone, what each paired server provides:
+its films and series placed by the last pass, a series with how many of
+its episodes that server holds and whether they went into the owner's
+series (`GET /Msfp/Paired/Titles`, administrators only). The libraries
+offered for each kind are `GET /Msfp/Paired/Libraries`; the choice is
+saved with `POST /Msfp/Paired/Libraries`, which keeps the titles in step
+at once.
 
 Playing one is decided at PlaybackInfo, because after it Jellyfin has
 handed the client its source. An MVC filter on that request

@@ -381,3 +381,57 @@ supersedes above:
   unused).
 - **Watching a remux for re-encoding.** Replaced by the check of what
   Jellyfin makes against the order, refused on a difference.
+
+## Step 4: paired servers' titles among the owner's own (2026-11-28)
+
+Until 0.11, the titles were in two libraries the plugin made, and a
+series held in part showed twice: the owner's, and the plugin's with the
+episodes the owner lacks. Now they are among the owner's own (what that
+supersedes above: the two libraries, but for a server with no library of
+a kind). Checked first in a throwaway spike on Jellyfin 12.0 and 12.4,
+then live with the build:
+
+- **A scan keeps them.** A folder's scan deletes a child it didn't find
+  on disk only when the child has a file path (`Folder.cs`, the
+  `IsFileProtocol` test before `DeleteItem`, the same in 12.0 to 12.4 and
+  master); an `msfp://` stand-in has none, so scans, refreshes and every
+  scheduled task leave it in the owner's library.
+- **Where they go.** A film or a series nobody here holds goes into the
+  library the owner chose for its kind (the first by default); an episode
+  of a series the owner holds into that series, under the owner's season
+  of its number when it has a folder or holds one of the owner's
+  episodes, else under a season of the plugin's with no file.
+- **Seasons.** A season with no folder under a series with one gets its
+  images saved into the series' folder when the library saves artwork
+  into media folders (`ImageSaver`, "season is virtual under a physical
+  series"): Jellyfin's own seasons and the plugin's alike, whatever their
+  path. The spike, which let Jellyfin make the seasons, found
+  `season02-poster.jpg` in the owner's folders for a season only a paired
+  server had. Seasons of the plugin's alone don't avoid it; no setting
+  of Jellyfin's stops it for one item. The plugin moves such an image
+  (written within 2 minutes, named as Jellyfin names it there) into the
+  season's own metadata folder as soon as Jellyfin saves the item, and
+  Jellyfin keeps showing it from there. Measured: the file is in the
+  owner's folder for about a quarter of a second, at a season's first
+  metadata and at a "replace all images" refresh; at none of the others.
+  An older file of that name is the owner's (an artwork tool's), left.
+  The plugin's season rather than Jellyfin's: it has the number, so
+  Jellyfin makes none of its own (its season refresh also drops a
+  season of its own with that number and none of the owner's episodes),
+  and the same item comes back with the same ID as the 0.11 plugin
+  series' season, moved.
+- **Moves.** Jellyfin works out a saved item's ancestors (the library
+  it's in, which users' access goes by), not its children's: a moved
+  series' seasons and episodes are saved again after it, or a user with
+  that library alone sees the series with none of its episodes (spike,
+  S14).
+- **A library removed.** Jellyfin keeps a removed library's items until
+  its next scan, and never deletes a stand-in series under its folder:
+  the plugin moves it to the next library of that kind at its next pass.
+  Stand-in episodes in the owner's series go with it at that scan and are
+  made again, with the same IDs and users' data, in the next one.
+- **Missing episodes** (TheTVDB plugin's): a stand-in counts as a real
+  episode for Jellyfin's `RemoveObsoleteEpisodes`, so no number shows
+  twice and no paired episode shows as missing.
+- **Jellyfin 12.0.** The plugin compiled against Jellyfin 12.0's packages
+  with no change: 12.0 is the minimum since.

@@ -61,6 +61,19 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool PeersThemes { get; set; }
 
     /// <summary>
+    /// The library (its Jellyfin item ID) paired servers' films go into.
+    /// Empty, or a library that's gone: the first films library.
+    /// </summary>
+    public string PeersFilmsLibrary { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The library (its Jellyfin item ID) paired servers' series go into,
+    /// those of a series of yours aside (their episodes go into yours).
+    /// Empty, or a library that's gone: the first series library.
+    /// </summary>
+    public string PeersSeriesLibrary { get; set; } = string.Empty;
+
+    /// <summary>
     /// A TMDB key of the owner's (an API key or a read access token), used
     /// instead of the plugin's own to identify titles. Empty: the plugin's.
     /// </summary>

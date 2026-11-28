@@ -201,7 +201,8 @@ public sealed class Identifier : BackgroundService
                 AncestorIds = [library],
             });
             var roots = _library.GetItemById(library)?.PhysicalLocations ?? [];
-            foreach (var item in items)
+            // Paired servers' titles, in the owner's libraries since step 4, are theirs: never identified here.
+            foreach (var item in items.Where(i => !Viewing.PairedSources.IsStandIn(i)))
             {
                 ct.ThrowIfCancellationRequested();
                 if (!seen.Add(item.Id.ToString("N")))
@@ -352,7 +353,7 @@ public sealed class Identifier : BackgroundService
             AncestorIds = [series.Id],
         })
         .OfType<Episode>()
-        .Where(e => e.ParentIndexNumber is >= 0 and <= 9999 && e.IndexNumber is >= 0 and <= 99999)
+        .Where(e => !Viewing.PairedSources.IsStandIn(e) && e.ParentIndexNumber is >= 0 and <= 9999 && e.IndexNumber is >= 0 and <= 99999)
         .SelectMany(e =>
         {
             // A file of several episodes: each of its numbers.

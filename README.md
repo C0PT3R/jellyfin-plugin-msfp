@@ -53,7 +53,7 @@ Getting started with a friend is straightforward:
 
 1. **Pair your servers.** One of you generates a pairing code and sends it to the other. The receiving server uses the code to initiate the connection, and the owner accepts it after verifying the server's fingerprint.
 2. **Choose what to share.** Each server independently decides which libraries the other is allowed to see.
-3. **Browse their libraries.** Shared films and series appear in the additional federation libraries created by the plugin.
+3. **Browse your libraries.** Shared films and series appear among your own, in your films and series libraries. A series you have in part shows once, with their episodes in it.
 4. **Press play.** Your Jellyfin server reads the file from your friend's server and plays it to your users as it would a file of your own, converting it here when their device needs it. They only communicate with your server, and the remote server never learns their identities.
 
 A few friends can also form a **group**. Instead of manually pairing every server, members join through a group invitation and establish their connections through the group. Sharing permissions and resource limits can then be managed for the group as a whole.
@@ -112,12 +112,11 @@ Once paired, click **Manage…** on the other server's entry to configure sharin
 - **You show on your server:** Choose which of its libraries appear in your Jellyfin. All libraries are shown by default, including new ones.
 - **What its viewers may use here:** Configure simultaneous streams, transcoding sessions and bitrate limits. The defaults are 2 streams, 1 transcode and no bitrate cap. Downloads and scans are off (0) unless you allow some.
 
-Your friend's titles should now appear in the two federation libraries:
+Your friend's titles should now appear among your own: their films in your films library, their series in your series library, and their episodes of a series you have in that series. If you have several films or series libraries, choose which one receives them under **Their titles on your server** (the first one by default). Your users see them as they see that library: no permission to change.
 
-- Films from paired servers
-- Series from paired servers
+**What each server provides** is listed there too, for you alone: on your users' screens, their titles look like your own.
 
-Users who can access all libraries will see them automatically. For other users, grant access to these two additional libraries in their Jellyfin library permissions.
+A server with no films library (or no series library) gets one made by the plugin for that kind, "Films from paired servers" or "Series from paired servers"; for users who can't access all libraries, grant access to it in their Jellyfin library permissions.
 
 ### 4. Create a group (optional)
 
