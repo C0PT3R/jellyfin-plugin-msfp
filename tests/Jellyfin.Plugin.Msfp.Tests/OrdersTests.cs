@@ -199,17 +199,19 @@ public class OrdersTests
         var c = Uhd();
         var s = Streams(3840, 2160, true);
         var burn = new TranscodeTargets { VideoCodec = "h264", BurnSubtitle = "s3" };
-        // Off, the default: refused before anything starts (409 delivery-refused), whatever else is asked.
+        // Off, the default: refused before anything starts (409 target-refused), whatever else is asked.
         Assert.False(new EncodersNow([], [], false, false).Burn);
         Assert.Equal("burn-off", Refused(() => Orders.Plan(TranscodeOf(c, "a1", burn), c, Tracks, Version, s, Cpu)));
         Assert.Equal("burn-off", Refused(() => Orders.Plan(TranscodeOf(c, "a1", burn with { VideoCodec = Names.Copy }), c, Tracks, Version, s, Cpu)));
         Assert.Equal("burn-off", Refused(() => Orders.Plan(TranscodeOf(c, "a1", burn with { BurnSubtitle = "s9" }), c, Tracks, Version, s, Cpu)));
         var e = Assert.Throws<DeliveryRefusedException>(() => Orders.Plan(TranscodeOf(c, "a1", burn), c, Tracks, Version, s, Cpu));
-        Assert.Equal(MsfpError.DeliveryRefused, e.ToMsfp().Code);
+        Assert.Equal(MsfpError.TargetRefused, e.ToMsfp().Code);
         // The same play without a burned subtitle is made.
         Assert.Equal(-1, Orders.Plan(TranscodeOf(c, "a1", burn with { BurnSubtitle = "" }), c, Tracks, Version, s, Cpu).Video!.BurnIndex);
         // On: made, the subtitle by Jellyfin's index.
         Assert.Equal(0, Orders.Plan(TranscodeOf(c, "a1", burn), c, Tracks, Version, s, CpuBurn).Video!.BurnIndex);
+        // A subtitle to burn that isn't Jellyfin's: a target refused.
+        Assert.Equal("burn-not-mapped", Refused(() => Orders.Plan(TranscodeOf(c, "a1", burn with { BurnSubtitle = "s9" }), c, Tracks, Version, s, CpuBurn)));
     }
 
     [Fact]

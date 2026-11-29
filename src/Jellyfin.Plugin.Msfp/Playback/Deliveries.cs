@@ -108,15 +108,38 @@ internal sealed class DeliveryAudio
 /// </summary>
 internal sealed record EncodersNow(List<string> Video, List<string> Audio, bool Hardware, bool ToneMapping, bool Burn = false);
 
-/// <summary>A delivery refused: a closed code; Busy for a delivery Jellyfin can't take now (503 server-busy), else 409 delivery-refused.</summary>
+/// <summary>
+/// A delivery refused: a closed code. Busy for a delivery Jellyfin can't
+/// take now (503 server-busy); a target this server doesn't make (a codec,
+/// a range, a copy, a segment format that can't carry the copy, a subtitle
+/// to burn) is 409 target-refused; the delivery as such, 409
+/// delivery-refused (MSFP Media playing 2.2, step 7). For the baseline
+/// (no delivery asked, so no target named), a refusal that isn't busy is
+/// 409 not-playable: the source can't serve even the baseline.
+/// </summary>
 internal sealed class DeliveryRefusedException(string code, bool busy = false) : Exception(code)
 {
+    /// <summary>The codes that refuse a target the request names.</summary>
+    internal static readonly IReadOnlySet<string> TargetCodes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "range-keep", "not-read", "burn-off", "burn-not-mapped", "burn-with-copy", "video-codec-not-made",
+        "audio-codec-not-made", "segments-cannot-carry", "dv-sample-entry", "no-encoder",
+        "hdr-kept-needs-gpu", "no-tone-mapping", "sdr-to-jellyfin",
+    };
+
     public string Code { get; } = code;
 
     public bool Busy { get; } = busy;
 
-    /// <summary>The MSFP error a refusal answers.</summary>
-    public MsfpException ToMsfp() => new(Busy ? MsfpError.ServerBusy : MsfpError.DeliveryRefused);
+    /// <summary>Whether the refusal is of a target the request names.</summary>
+    public bool Target => TargetCodes.Contains(Code);
+
+    /// <summary>The MSFP error a refusal answers; baseline: the play asked no delivery.</summary>
+    public MsfpException ToMsfp(bool baseline = false) => new(
+        Busy ? MsfpError.ServerBusy
+        : baseline ? MsfpError.NotPlayable
+        : Target ? MsfpError.TargetRefused
+        : MsfpError.DeliveryRefused);
 }
 
 /// <summary>A delivery as the plugin keeps it while it runs, in memory only.</summary>
@@ -348,7 +371,10 @@ internal sealed class Deliveries : BackgroundService
 
             if (made is null)
             {
-                throw new DeliveryRefusedException("not-started");
+                // Jellyfin's ffmpeg wasn't seen running (a remux of a short
+                // file may be over before its command line is read): busy
+                // now, never "not playable".
+                throw new DeliveryRefusedException("not-started", true);
             }
 
             var diff = made.Differences(o, source);
@@ -359,7 +385,7 @@ internal sealed class Deliveries : BackgroundService
 
             if (!await warm.ConfigureAwait(false))
             {
-                throw new DeliveryRefusedException("first-segment-failed");
+                throw new DeliveryRefusedException("first-segment-failed", true);
             }
 
             var (width, height) = made.Size(source);

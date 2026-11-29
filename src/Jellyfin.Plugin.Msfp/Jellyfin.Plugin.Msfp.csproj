@@ -25,9 +25,9 @@
          the engine, which brings the protocol (Msfp.Engine.dll,
          Msfp.Protocol.dll) and their Ed25519 (BouncyCastle); all three
          shipped with the plugin. -->
-    <PackageReference Include="Msfp.Engine" Version="0.8.0-preview" />
+    <PackageReference Include="Msfp.Engine" Version="0.10.0-preview" />
     <!-- Its describe package: a file's headers as a copy (shipped too). -->
-    <PackageReference Include="Msfp.Describe" Version="0.8.0-preview" />
+    <PackageReference Include="Msfp.Describe" Version="0.10.0-preview" />
   </ItemGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

@@ -467,9 +467,9 @@ public sealed class RemotePlays : IHostedService, IDisposable
             {
                 playback = await engine.PlayAsync(play.Peer, asked, ct).ConfigureAwait(false);
             }
-            catch (MsfpException e) when (e.Code == MsfpError.DeliveryRefused && HandOver.Lower(asked) is { } lower)
+            catch (MsfpException e) when ((e.Code is MsfpError.DeliveryRefused or MsfpError.TargetRefused) && HandOver.Lower(asked) is { } lower)
             {
-                _log.LogInformation("MSFP: {Peer} refused {Delivery} of {Key}: asked again lower", play.Peer, asked.Delivery.Length > 0 ? asked.Delivery : "the baseline", play.Key);
+                _log.LogInformation("MSFP: {Peer} refused {Delivery} of {Key} ({Code}): asked again lower", play.Peer, asked.Delivery.Length > 0 ? asked.Delivery : "the baseline", play.Key, e.Code);
                 asked = lower;
             }
             catch (MsfpException e)
@@ -477,6 +477,14 @@ public sealed class RemotePlays : IHostedService, IDisposable
                 Remember(play.Peer, e);
                 Tokens.Drop(play);
                 _log.LogInformation("MSFP: {Peer} didn't play {Key}: {Code}", play.Peer, play.Key, e.Code);
+                if (play.Replaced is { } old)
+                {
+                    // Refused: the playback it would have replaced goes on
+                    // there, and nothing here reads it any more.
+                    play.Replaced = null;
+                    _ = StopQuietlyAsync(engine, old.Playback.Id, old.PositionMs);
+                }
+
                 if (e.Code is MsfpError.StreamLimitReached or MsfpError.ServerBusy or MsfpError.BackingOff)
                 {
                     throw new PairedBusyException("The paired server holding this title is busy now. Try again later.");
@@ -486,6 +494,8 @@ public sealed class RemotePlays : IHostedService, IDisposable
             }
         }
 
+        // The playback it replaces was ended by the paired server.
+        play.Replaced = null;
         play.Playback = playback;
         play.FirstRead = play.Touched = DateTimeOffset.UtcNow;
         Previews(engine, play);
@@ -726,8 +736,9 @@ public sealed class RemotePlays : IHostedService, IDisposable
 
     // Every minute. A play a Jellyfin session is still on is kept and
     // reported to the paired server, paused or not: some clients report
-    // seldom while paused, past the paired server's 2 minutes without news
-    // (MSFP playback 6.3). Others, neither reported on nor read for Idle:
+    // seldom while paused, past the paired server's idle limit (twice the
+    // progressSeconds its answer gave, 90 seconds at least: MSFP Media
+    // playing section 3; the engine reports at that interval). Others, neither reported on nor read for Idle:
     // stopped and dropped; plays never read, dropped after their lapse.
     private void Sweep()
     {
@@ -766,6 +777,41 @@ public sealed class RemotePlays : IHostedService, IDisposable
 
                 _ = EndAsync(play, drop: true);
             }
+        }
+    }
+
+    private async Task StopQuietlyAsync(MsfpEngine engine, string id, long positionMs)
+    {
+        try
+        {
+            await engine.StopAsync(id, positionMs).ConfigureAwait(false);
+        }
+        catch (MsfpException)
+        {
+            // Ended already on the paired server's side.
+        }
+        catch (Exception e)
+        {
+            _log.LogWarning(e, "MSFP: stopping a playback on a paired server failed");
+        }
+    }
+
+    /// <summary>
+    /// Takes a play's live playback away from it, unstopped, for a new play
+    /// that replaces it (MSFP Media playing 2.3): the play's end then stops
+    /// nothing. Its position in the copy comes with it.
+    /// </summary>
+    internal (RemotePlayback Playback, long PositionMs)? Detach(PlayToken play)
+    {
+        lock (play)
+        {
+            if (play.Playback is not { } playback)
+            {
+                return null;
+            }
+
+            play.Playback = null;
+            return (playback, InCopy(play, play.PositionMs));
         }
     }
 

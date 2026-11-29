@@ -250,6 +250,7 @@ public sealed class HandOverFilter : IAsyncActionFilter
         // A live stream of the HLS way: kept while its audio track is the
         // one asked; else closed, and a new playback made with that track.
         string replaces = string.Empty;
+        (RemotePlayback Playback, long PositionMs)? replaced = null;
         if (!string.IsNullOrEmpty(liveStreamId) && _plays.ByLiveStreamId(liveStreamId) is { } live)
         {
             var asked = audioIndex is { } ai && live.Tracks.TryGetValue(ai, out var track) && track.StartsWith('a') ? track : null;
@@ -260,7 +261,12 @@ public sealed class HandOverFilter : IAsyncActionFilter
             }
 
             _log.LogInformation("MSFP: audio track {Track} picked while a paired server converts {Key}: played again with it", asked, live.Key);
-            replaces = live.Playback?.Id ?? string.Empty;
+            // The new play names the old one (MSFP Media playing 2.3): the
+            // paired server ends it when the new one starts, and counts the
+            // two as one meanwhile. Closing Jellyfin's live stream then
+            // stops nothing there.
+            replaced = _plays.Detach(live);
+            replaces = replaced?.Playback.Id ?? string.Empty;
             await _sources.CloseLiveStream(liveStreamId).ConfigureAwait(false);
             args["liveStreamId"] = null;
             SetMember(dto, "LiveStreamId", null);
@@ -305,6 +311,7 @@ public sealed class HandOverFilter : IAsyncActionFilter
         // PairedSources gives it under the play's handle) within this
         // request.
         var hls = _plays.Mint(user.Id, item, choice with { Asked = choice.Asked! with { Replaces = replaces } });
+        hls.Replaced = replaced;
         _log.LogInformation("MSFP: {Key} handed over as HLS from {Peer} ({Delivery})", choice.Holder.Key, choice.Holder.Peer, hls.Asked?.Delivery);
         context.HttpContext.Items[ItemKey] = hls;
         args["mediaSourceId"] = hls.Handle;

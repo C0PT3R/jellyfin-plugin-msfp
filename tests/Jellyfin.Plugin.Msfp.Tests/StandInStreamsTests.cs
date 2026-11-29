@@ -193,7 +193,7 @@ public class StandInStreamsTests
         Assert.Null(StandInStreams.SubtitleCodec(string.Empty));
     }
 
-    // msfp-spec's codecs vectors: the profile and level they read, as
+    // MSFP Media's codecs vectors (msfp-media): the profile and level they read, as
     // ffprobe names and Jellyfin stores them.
     [Fact]
     public void ProfilesAndLevelsFromTheSpecsCodecsVectors()

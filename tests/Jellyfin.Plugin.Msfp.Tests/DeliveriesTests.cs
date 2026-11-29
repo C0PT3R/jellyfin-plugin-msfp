@@ -285,8 +285,22 @@ public class DeliveriesTests
     [Fact]
     public void RefusalsAnswerTheirProblems()
     {
+        // The delivery as such: delivery-refused; a target the request
+        // names that isn't made here: target-refused (MSFP Media playing
+        // 2.2, step 7); busy: server-busy, the baseline's included.
         Assert.Equal(MsfpError.DeliveryRefused, new DeliveryRefusedException("made-differs:height-cap").ToMsfp().Code);
+        Assert.Equal(MsfpError.DeliveryRefused, new DeliveryRefusedException("no-such-audio").ToMsfp().Code);
+        foreach (var code in new[] { "range-keep", "not-read", "burn-off", "burn-not-mapped", "burn-with-copy", "video-codec-not-made", "audio-codec-not-made", "segments-cannot-carry", "dv-sample-entry", "no-encoder", "hdr-kept-needs-gpu", "no-tone-mapping", "sdr-to-jellyfin" })
+        {
+            Assert.Equal(MsfpError.TargetRefused, new DeliveryRefusedException(code).ToMsfp().Code);
+        }
+
         Assert.Equal(MsfpError.ServerBusy, new DeliveryRefusedException("busy", true).ToMsfp().Code);
+        Assert.Equal(MsfpError.ServerBusy, new DeliveryRefusedException("busy", true).ToMsfp(baseline: true).Code);
+        // The baseline names no delivery nor target: what isn't made of it
+        // is not-playable.
+        Assert.Equal(MsfpError.NotPlayable, new DeliveryRefusedException("no-encoder").ToMsfp(baseline: true).Code);
+        Assert.Equal(MsfpError.NotPlayable, new DeliveryRefusedException("made-differs:height-cap").ToMsfp(baseline: true).Code);
     }
 
     [Fact]

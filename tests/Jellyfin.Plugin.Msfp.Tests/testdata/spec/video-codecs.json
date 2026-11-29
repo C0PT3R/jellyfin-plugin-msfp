@@ -1,5 +1,5 @@
 {
- "from": "msfp-spec vectors/v0/video.json (CC0), its codecs cases, 104f093",
+ "from": "msfp-media vectors/v0/video.json (CC0), its codecs cases, 4c2772a (the same 55 cases as msfp-spec's 104f093, before the split)",
  "codecs": [
   {
    "name": "h264: High at level 4.0",

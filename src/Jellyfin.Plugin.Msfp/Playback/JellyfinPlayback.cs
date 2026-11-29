@@ -224,14 +224,25 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
         catch (DeliveryRefusedException e)
         {
             _log.LogInformation("MSFP: {Peer} asked {Title} as {Delivery}: refused ({Why})", request.Peer.Name, request.Title, DeliveryName(request), e.Code);
-            throw e.ToMsfp();
+            throw e.ToMsfp(request.Delivery.Length == 0);
         }
 
         var transcode = served.Transcodes;
+        Live? replaced = null;
         if (transcode && !_limit.TryTake())
         {
-            _log.LogInformation("MSFP: {Peer} asked {Title} as {Delivery}: no transcode left on this server", request.Peer.Name, request.Title, DeliveryName(request));
-            throw new MsfpException(MsfpError.ServerBusy);
+            // A play that replaces one of this peer's transcodes here counts
+            // as it until answered (MSFP Media playing 2.2, step 8): it takes
+            // over the old one's place, given back if this one is refused.
+            if (request.Replaces.Length > 0 && _live.TryGetValue(request.Replaces, out var old) && old.Peer == request.Peer.Name && old.TakeOver())
+            {
+                replaced = old;
+            }
+            else
+            {
+                _log.LogInformation("MSFP: {Peer} asked {Title} as {Delivery}: no transcode left on this server", request.Peer.Name, request.Title, DeliveryName(request));
+                throw new MsfpException(MsfpError.ServerBusy);
+            }
         }
 
         ISlot? slot = null;
@@ -264,7 +275,13 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
         catch (Exception e)
         {
             slot?.Release();
-            if (transcode)
+            if (replaced is not null && _live.ContainsKey(request.Replaces))
+            {
+                // The old one goes on, in its place again (ended meanwhile:
+                // the place is given back below).
+                replaced.GiveBack();
+            }
+            else if (transcode)
             {
                 _limit.Give();
             }
@@ -273,7 +290,7 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
             {
                 case DeliveryRefusedException r:
                     _log.LogInformation("MSFP: {Peer} asked {Title} as {Delivery}: refused ({Why})", request.Peer.Name, request.Title, DeliveryName(request), r.Code);
-                    throw r.ToMsfp();
+                    throw r.ToMsfp(request.Delivery.Length == 0);
                 case MsfpException { Code: MsfpError.NotFound }:
                     throw new MsfpException(MsfpError.DeliveryRefused);
             }
@@ -326,8 +343,8 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
     }
 
     /// <inheritdoc />
-    // Since MSFP's revision a report carries no pause: Jellyfin's dashboard
-    // shows the playback as playing. A download's late report (watched
+    // A report says whether the viewer is paused (MSFP Media playing section 3),
+    // shown so on Jellyfin's dashboard. A download's late report (watched
     // offline) has no playback left here.
     public ValueTask ProgressAsync(Report report, CancellationToken ct)
     {
@@ -344,7 +361,7 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
 
         var positionMs = report.HasPosition ? report.PositionMs : live.PositionMs;
         live.PositionMs = positionMs;
-        _ = _peerSessions.ProgressAsync(live.Session, report.Handle, live.Item, live.Method, positionMs, false);
+        _ = _peerSessions.ProgressAsync(live.Session, report.Handle, live.Item, live.Method, positionMs, report.Paused);
         if (live.Delivery is { } id)
         {
             // Keeps Jellyfin's transcode alive while the viewer is paused.
@@ -364,7 +381,7 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
 
         _log.LogInformation("MSFP: {Peer}'s playback here ended ({Reason})", live.Peer, reason);
         await _peerSessions.StopAsync(live.Session, handle, live.Item, live.PositionMs).ConfigureAwait(false);
-        if (live.Transcode)
+        if (live.Transcode && !live.TakenOver)
         {
             _limit.Give();
         }
@@ -688,6 +705,17 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
 
         /// <summary>A transcode, counted by the server-wide limit.</summary>
         public bool Transcode { get; init; }
+
+        private int _takenOver;
+
+        /// <summary>Whether a play that replaces this one took its place in the server-wide limit.</summary>
+        public bool TakenOver => Volatile.Read(ref _takenOver) == 1;
+
+        /// <summary>A replacing play takes this transcode's place, once; false when it isn't a transcode or was taken.</summary>
+        public bool TakeOver() => Transcode && Interlocked.CompareExchange(ref _takenOver, 1, 0) == 0;
+
+        /// <summary>The replacing play was refused: the place is this one's again.</summary>
+        public void GiveBack() => Volatile.Write(ref _takenOver, 0);
 
         /// <summary>The engine's count of this playback; null outside the engine.</summary>
         public ISlot? Slot { get; init; }

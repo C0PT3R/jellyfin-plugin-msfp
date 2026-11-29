@@ -5,8 +5,10 @@ is the plain overview for Jellyfin owners.
 
 The protocol is specified in
 [github.com/msfp-io/msfp-spec](https://github.com/msfp-io/msfp-spec)
-(version 0, a draft until version 1; numbered 1 before 2026-11-20). The
-protocol's work is done by
+(version 0, a draft until version 1; numbered 1 before 2026-11-20), and
+the media language it carries (titles, copies, play, the media's forms)
+in [github.com/msfp-io/msfp-media](https://github.com/msfp-io/msfp-media)
+(MSFP Media version 0, also a draft). The protocol's work is done by
 [msfp-dotnet](https://github.com/msfp-io/msfp-dotnet), the MSFP engine for
 .NET: it signs and checks every call, keeps the pairings, keys, addresses
 and limits, and answers peers. This plugin is the engine's host inside
@@ -19,7 +21,10 @@ assumed.
 
 **Early.** On MSFP's revised version 0 (msfp-spec proposals 16 and 17,
 since 0.11.0; a server on the draft before it, this plugin 0.10 and
-earlier, can't be read until it updates, and its pairing is kept).
+earlier, can't be read until it updates, and its pairing is kept), and
+since the release after 0.11.1 on MSFP Media version 0 as MSFP carries
+it (proposal 19, msfp-dotnet 0.10.0-preview; servers on 0.11.x stay
+paired but don't understand this one on every point).
 Built: pairing from the plugin's page (make a code, use one, accept,
 check, end, confirm a peer's new key), groups, this server's key changes
 (to the next key, or revoked when stolen), moves (a new address in the
@@ -59,7 +64,7 @@ repository or `$MSFP_CONFORMANCE`) against a Jellyfin with the plugin,
 playing the server's operator through the plugin's API: it accepts the
 pairings, offers the films, reads the suite's catalog, confirms an
 address change, and changes the server's key twice (rotation, then
-"stolen"), so use a test server. With `--media` (a films folder on that
+"stolen"), so use a test server. With `--films` (a films folder on that
 machine) and the suite's `--watch-changes`, it also adds and removes a
 film for the catalog's change check, and confirms it on the plugin's
 identification page when it is held "to check"; it offers every films
@@ -237,16 +242,23 @@ reads only some libraries of).
 A peer's viewer plays one of this server's films, episodes or extras from
 the libraries offered to that peer. The engine checks the call, the
 pairing's limits (2 streams and 1 transcode at once by default) and the
-copy, and decides what is served (MSFP playback section 2.7); the plugin
-makes exactly that, or refuses it (`delivery-refused`) before anything
-starts:
+copy, and decides what is served (MSFP Media playing sections 2.2 and
+2.7); the plugin makes exactly that, or refuses it before anything
+starts: `target-refused` for a target it doesn't make (a codec, a
+`range`, a `copy` of a picture whose facts aren't read, a segment format
+that can't carry the copy, a subtitle to burn), `delivery-refused` for
+the delivery as such, and `not-playable` when what the baseline needs
+can't be made (no delivery asked, so no target named); `server-busy`
+when Jellyfin can't take it now:
 
 - **`file`**: the file as it is, by byte ranges, from disk, within the
   path checks of SECURITY.md (rules 4 and 6), with its ETag.
 - **`remux`** (MPEG-TS or fMP4 segments), **`transcode`** (H.264 always;
   HEVC and AV1 when Jellyfin's encoding settings allow them; the audio
   copied or converted) and **the baseline** (H.264 High 4.1, at most 1080
-  lines, 8-bit 4:2:0, deinterlaced, SDR, AAC-LC stereo): made by
+  lines, 8-bit 4:2:0, deinterlaced, SDR, AAC-LC stereo, in MPEG-TS; each
+  stream already within it copied, unless the copy's overall rate is
+  above the play's cap, when the video is converted within it): made by
   Jellyfin's own transcoder, asked over loopback (`main.m3u8`) with an API
   key it makes, named "MSFP Federation" in Jellyfin's API keys, as a
   device of the delivery's own, with Jellyfin's IDs and closed values
@@ -288,13 +300,18 @@ users' transcodes (their sessions playing with the video re-encoded) and
 peers' together. At the limit, a peer's transcode is refused as
 `server-busy`, which its viewer's server shows as busy for now; this
 server's own users are never refused, even above it. Direct play and
-remux don't count. 0 gives peers no transcode.
+remux don't count. 0 gives peers no transcode. A peer's play that
+replaces one of its transcodes here (`replaces`, a new audio track or
+quality) takes that transcode's place until it is answered, as MSFP
+Media playing section 2.2 counts them: it isn't refused for the
+transcode it frees.
 
 Paired servers' playbacks show in Jellyfin's own dashboard: each one a
 session of its own, the paired server's name as the device, "MSFP" as
 the client, no user (a paired server's viewers are never known here),
-with the title, the play method and the position, told as a client
-tells them (start, progress, stop); no one's watched state is touched.
+with the title, the play method, the position and whether the viewer
+paused (`paused` in `progress`), told as a client tells them (start,
+progress, stop); no one's watched state is touched.
 They don't count as this server's own users' transcodes ("Transcodes at
 once" counts them as paired servers').
 
@@ -456,12 +473,16 @@ own "too many streams" answer), and the way:
   paired server then converts it): a remux within the cap, a conversion
   above it, a step lower at each refusal down to the baseline, read by
   Jellyfin at the plugin's relay route on its loopback
-  (`/Msfp/Relay/...`). Picking another audio track makes a new play that
-  replaces the first.
+  (`/Msfp/Relay/...`). A refusal of a delivery or of a target
+  (`delivery-refused`, `target-refused`) is asked again a step lower.
+  Picking another audio track makes a new play that names the first in
+  `replaces`: the paired server ends the first when the new one starts,
+  and the first is stopped here only if the new one is refused.
 
 The client sees the play's source under the stand-in's saved source ID,
 so that it finds that source's previews. Jellyfin's playback reports go
-to the paired server as `progress` (every minute at least, paused too);
+to the paired server as `progress` (at the interval its play's answer
+gives, `progressSeconds`, paused too, saying so);
 its stop, as `stop`. A play nothing reads or reports on for 3 minutes is
 stopped (some clients never say they stopped).
 

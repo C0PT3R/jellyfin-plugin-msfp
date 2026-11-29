@@ -31,6 +31,28 @@ you alone: on your users' screens their titles look like your own.
 **Jellyfin 12.0 or later** (was 12.2): the plugin is built against
 Jellyfin 12.0 and checked on 12.0 to 12.4.
 
+**MSFP Media.** The plugin moves to msfp-dotnet 0.10.0-preview: MSFP's
+media language is now MSFP Media version 0 (its own specification, which
+MSFP carries between servers). Servers on this draft and on the one
+before (this plugin 0.11.x, msfp-dotnet 0.8, msfp-go 0.10 and earlier)
+stay paired, but don't understand each other on every point (drafts
+aren't compatible with each other): update every server you pair with
+(this plugin, Overfin, msfp-go 0.11, msfp-dotnet 0.10). What changes for
+you:
+
+- A paired server's viewers playing your titles without naming a
+  delivery get MPEG-TS, and a copy above the bitrate cap of their
+  pairing (or group) is converted to stay within it.
+- A conversion your server doesn't make (a codec, keeping HDR, a burned
+  subtitle) is refused as such, so their server asks for another one;
+  what can't be made even as the simplest form is refused as not
+  playable.
+- A paused viewer of a paired server shows as paused in Jellyfin's
+  dashboard.
+- Picking another audio track while a paired server converts a title
+  replaces the playback there instead of stopping it first, so a pairing
+  with one stream left doesn't refuse it.
+
 ## 0.11.1 (2026-11-24)
 
 **Fixed:** after an update from 0.10.x, titles from paired servers

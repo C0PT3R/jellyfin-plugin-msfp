@@ -126,7 +126,7 @@ internal static class Orders
                 {
                     if (!tracks.TryGetValue(t.BurnSubtitle, out var burn))
                     {
-                        throw new DeliveryRefusedException("track-not-mapped");
+                        throw new DeliveryRefusedException("burn-not-mapped");
                     }
 
                     v.BurnIndex = burn;
