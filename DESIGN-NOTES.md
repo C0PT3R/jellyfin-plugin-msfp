@@ -425,6 +425,15 @@ then live with the build:
   series' seasons and episodes are saved again after it, or a user with
   that library alone sees the series with none of its episodes (spike,
   S14).
+- **A season handed over.** When the owner gets an episode of a season
+  only the plugin had, Jellyfin first places the new file in the
+  plugin's season (by its number), and an episode's ancestors include its
+  season: deleting the plugin's season would have deleted the owner's
+  new episode with it. The plugin lets the episode go of its season
+  first; Jellyfin's next refresh gives it its own (seen live, a season
+  folder and a flat series, both ways, the same IDs back when the file
+  goes). What Jellyfin made there with no file (missing episodes) goes
+  with the plugin's season and comes back at that refresh.
 - **A library removed.** Jellyfin keeps a removed library's items until
   its next scan, and never deletes a stand-in series under its folder:
   the plugin moves it to the next library of that kind at its next pass.
