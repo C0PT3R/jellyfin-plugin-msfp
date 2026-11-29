@@ -4,20 +4,24 @@ Jellyfin, playing the server's operator through the plugin's API
 (accept, offer, want, confirm, key changes), so that every check that
 needs an operator runs too.
 
-usage: conformance.py JELLYFIN TOKEN_FILE ADDRESS JSON_OUT [--media FOLDER] [-- run.py options]
+usage: conformance.py JELLYFIN TOKEN_FILE ADDRESS JSON_OUT [--films FOLDER] [-- run.py options]
 
 JELLYFIN    the Jellyfin's address as this machine reaches it (http://127.0.0.1:8096)
 TOKEN_FILE  a file holding an administrator's access token
 ADDRESS     the suite's address, as that Jellyfin reaches it (https://192.0.2.40:8470);
             the suite listens on its host and port, and on the next port
 JSON_OUT    where the suite writes its report
---media     the folder of a films library on that Jellyfin's machine: before the
+--films     the folder of a films library on that Jellyfin's machine: before the
             suite, a film there is copied as "Metropolis (1927) [tmdbid-19]"; the
             suite's "change" step (--watch-changes) adds "2001: A Space Odyssey
             (1968) [tmdbid-62]" and removes Metropolis; both go at the end.
             Without it, that step is skipped
 
-The suite comes from $MSFP_CONFORMANCE, else ../msfp-spec/conformance.
+The suite comes from $MSFP_CONFORMANCE, else ../msfp-spec/conformance;
+MSFP Media's checks, which it runs too, from $MSFP_MEDIA, else msfp-media
+beside msfp-spec (the suite's own --media, given after "--", is read when
+the suite loads: this tool's films folder is --films so as not to be
+taken for it).
 It makes two pairing codes, pairs twice (the second as a server that
 can't be called), makes a group whose code the suite uses (it joins
 through group-join, accepted here, then leaves; the group is dissolved
@@ -38,15 +42,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.environ.get("MSFP_CONFORMANCE", os.path.join(HERE, "..", "..", "msfp-spec", "conformance")))
 import run  # noqa: E402
 from msfpconf.checks import Suite  # noqa: E402
-from msfpconf.report import Report  # noqa: E402
+from msfpmedia.report import Report  # noqa: E402  (the suite loads msfp-media's package)
 
 argv = sys.argv[1:]
 rest = argv[argv.index("--") + 1:] if "--" in argv else []
 argv = argv[:argv.index("--")] if "--" in argv else argv
 media = None
-if "--media" in argv:
-    media = argv[argv.index("--media") + 1]
-    del argv[argv.index("--media"):argv.index("--media") + 2]
+if "--films" in argv:
+    media = argv[argv.index("--films") + 1]
+    del argv[argv.index("--films"):argv.index("--films") + 2]
 jellyfin, token_file, address, json_out = argv
 token = open(token_file).read().strip()
 extra = os.path.join(media, "Metropolis (1927) [tmdbid-19].mp4") if media else None
@@ -192,7 +196,7 @@ class Operator:
 
     def op_change(self):
         if not media:
-            print("  [operator] no --media: the change step is skipped")
+            print("  [operator] no --films: the change step is skipped")
             return
         shutil.copy(extra, added)
         os.remove(extra)
@@ -264,8 +268,13 @@ class Operator:
 
 
 def source_film():
-    names = sorted(n for n in os.listdir(media) if n.endswith((".mp4", ".mkv"))
-                   and n not in (os.path.basename(extra), os.path.basename(added)))
+    """A film of the folder to copy: one beside the others, else one in a
+    film's own folder (Jellyfin's "Name (Year)/Name (Year).mkv")."""
+    films = (n for n in os.listdir(media) if n.endswith((".mp4", ".mkv")))
+    names = sorted(n for n in films if n not in (os.path.basename(extra), os.path.basename(added)))
+    if not names:
+        names = sorted(os.path.join(d, n) for d in os.listdir(media) if os.path.isdir(os.path.join(media, d))
+                       for n in os.listdir(os.path.join(media, d)) if n.endswith((".mp4", ".mkv")))
     return os.path.join(media, names[0])
 
 
