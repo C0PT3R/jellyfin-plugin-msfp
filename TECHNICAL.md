@@ -59,6 +59,19 @@ package of the branch passes on 12.2 and 12.4; paired with msfp-go's
 `share-folder` and msfp-dotnet's ShareFolder, their catalogs read and a
 film of each played as a plain file.
 
+On 2026-11-28, with msfp-dotnet 0.10.0-preview (MSFP Media version 0),
+on Jellyfin 12.4: msfp-spec's suite (main, 9fd23bc, with msfp-media
+beside it, `--watch-changes 180 --watch-pause 150 --load --end`) 169
+passed, 1 failed, 22 skipped: PB27, a SHOULD (a title gone since the
+suite saw it is answered `404 not-found`, not `gone`: the engine answers
+it before the host is asked); the skips are content the test server
+lacks, downloads and scans at 0, music, X1. On 12.0, 168 passed and PB7
+failed once (a remux of the suite's 60-second film over before its
+command line was read, then answered `not-playable`; now
+`server-busy`). The update from 0.11.1 to this build passes on 12.4,
+and it pairs, reads and plays both ways with msfp-dotnet's ShareFolder
+0.10.0-preview and msfp-go's `share-folder` 0.11.0 on 12.0 and 12.4.
+
 `tools/conformance.py` runs that suite (from msfp-spec, beside this
 repository or `$MSFP_CONFORMANCE`) against a Jellyfin with the plugin,
 playing the server's operator through the plugin's API: it accepts the
