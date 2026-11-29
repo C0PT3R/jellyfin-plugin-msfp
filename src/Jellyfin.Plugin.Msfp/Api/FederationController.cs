@@ -168,14 +168,17 @@ public class FederationController : ControllerBase
     /// <summary>
     /// The engine's media answer on ASP.NET Core's response: the status and
     /// only the headers MSFP needs, the file's ETag the engine gives
-    /// (IETagSink), Accept-Ranges on a 200 or a 206, Allow: GET on a 405
-    /// (MSFP media section 2.2).
+    /// (IETagSink), the headers the engine sets on every media answer
+    /// (IHeaderSink: nosniff and a sandbox CSP), Accept-Ranges on a 200 or a
+    /// 206, Allow: GET on a 405 (MSFP media section 2.2).
     /// </summary>
-    internal sealed class Sink(HttpResponse response) : IResponseSink, IETagSink
+    internal sealed class Sink(HttpResponse response) : IResponseSink, IETagSink, IHeaderSink
     {
         private string _etag = string.Empty;
 
         public void SetETag(string etag) => _etag = etag;
+
+        public void SetHeader(string name, string value) => response.Headers[name] = value;
 
         public void Start(int status, string contentType, long length, string contentRange)
         {

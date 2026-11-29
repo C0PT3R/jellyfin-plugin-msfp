@@ -78,6 +78,12 @@ off.
   (16 MiB of text, 128 MiB of pictures at most).
 - Users without "Allow media playback" can't play paired servers'
   titles, and a playback report only reaches the reporting user's play.
+- With msfp-dotnet 0.11.0-preview: a paired server can't fill your
+  server with titles (a million at most, a whole list kept only once
+  read to its end), its playlists, subtitles and fonts arrive at a pace
+  that can't hold your server's slots, and a playback a viewer left is
+  ended at its next request. Paired servers' files keep their headers
+  that stop a browser running them on the federation route too.
 
 ## 0.11.1 (2026-11-24)
 

@@ -130,7 +130,7 @@ internal sealed class FileRefusedException() : Exception("msfp: a paired server'
 /// file's first byte held until its first bytes are checked (nothing is
 /// sent of one refused, <see cref="FileRefusedException"/>).
 /// </summary>
-internal sealed class GuardedSink(IResponseSink inner, string type, string? container) : IResponseSink, IETagSink
+internal sealed class GuardedSink(IResponseSink inner, string type, string? container) : IResponseSink, IETagSink, IHeaderSink
 {
     private readonly MemoryStream _head = new();
     private int _status;
@@ -140,6 +140,8 @@ internal sealed class GuardedSink(IResponseSink inner, string type, string? cont
     private bool _passed;
 
     public void SetETag(string etag) => (inner as IETagSink)?.SetETag(etag);
+
+    public void SetHeader(string name, string value) => (inner as IHeaderSink)?.SetHeader(name, value);
 
     public void Start(int status, string contentType, long length, string contentRange)
     {
