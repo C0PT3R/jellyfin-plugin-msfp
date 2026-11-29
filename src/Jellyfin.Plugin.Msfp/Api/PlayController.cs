@@ -47,6 +47,7 @@ public class PlayController : ControllerBase
 
     private async Task FileAsync(string token, string? name)
     {
+        FileGuard.Harden(Response);
         var play = _plays.Tokens.Find(token);
         if (play is not { Way: Way.File } || _host.Engine is not { } engine || name is not (null or "f" or RemotePlays.SpanName))
         {
@@ -79,7 +80,7 @@ public class PlayController : ControllerBase
         if (HttpMethods.IsHead(Request.Method))
         {
             Response.StatusCode = 200;
-            Response.ContentType = Media.RelayFileType(play.Copy.MediaType);
+            Response.ContentType = FileGuard.FileType(play.Copy.MediaType);
             Response.ContentLength = play.Copy.Size;
             Response.Headers.AcceptRanges = "bytes";
             if (play.Copy.ETag.Length > 0)
@@ -103,8 +104,18 @@ public class PlayController : ControllerBase
 
             try
             {
-                await engine.FetchAsync(playback.Id, new MediaPath { Kind = MediaKind.File }, range, new FederationController.Sink(Response), HttpContext.RequestAborted).ConfigureAwait(false);
+                // The type the plugin's map gives, never the paired
+                // server's; the file's first bytes checked before any is sent.
+                var sink = new GuardedSink(new FederationController.Sink(Response), FileGuard.FileType(play.Copy.MediaType), StandInStreams.Container(play.Copy.MediaType));
+                await engine.FetchAsync(playback.Id, new MediaPath { Kind = MediaKind.File }, range, sink, HttpContext.RequestAborted).ConfigureAwait(false);
+                await sink.CompleteAsync(HttpContext.RequestAborted).ConfigureAwait(false);
                 play.Touched = DateTimeOffset.UtcNow;
+                return;
+            }
+            catch (FileRefusedException) when (!Response.HasStarted)
+            {
+                _plays.Refused(play);
+                Response.StatusCode = 502;
                 return;
             }
             catch (MsfpException e) when (!Response.HasStarted && e.Code == MsfpError.NotFound && attempt == 0)
@@ -127,6 +138,7 @@ public class PlayController : ControllerBase
     [HttpGet("Msfp/Subtitle/{token}/{track}")]
     public async Task Subtitle(string token, string track)
     {
+        FileGuard.Harden(Response);
         var dot = track.LastIndexOf('.');
         var id = dot > 0 ? track[..dot] : track;
         var pictures = dot > 0 && track[(dot + 1)..] == "sup";
@@ -158,6 +170,7 @@ public class PlayController : ControllerBase
     [HttpGet("Msfp/Relay/{token}/{**rest}")]
     public async Task Relay(string token, string rest)
     {
+        FileGuard.Harden(Response);
         if (!Loopback() || _plays.Tokens.Find(token) is not { Way: Way.Hls, Playback: { } playback } play || _host.Engine is not { } engine
             || !MediaPath.TryParse(rest ?? string.Empty, out var path))
         {

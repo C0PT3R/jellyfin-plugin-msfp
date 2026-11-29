@@ -273,50 +273,63 @@ public sealed class HandOverFilter : IAsyncActionFilter
             sourceId = null;
         }
 
-        var title = await _plays.TitleAsync(item, CancellationToken.None).ConfigureAwait(false);
-        if (title is null)
+        try
         {
-            context.Result = Refused(PlaybackErrorCode.NoCompatibleStream);
-            return;
-        }
-
-        var picked = _plays.PickedCopy(item, title, sourceId);
-        var tracks = _plays.TracksOf(item, title, picked);
-        var audioTrack = audioIndex is { } index && tracks.TryGetValue(index, out var t) && t.StartsWith('a') ? t : string.Empty;
-        var profile = Member<DeviceProfile>(dto, "DeviceProfile");
-        var states = await _plays.PeerStatesAsync(CancellationToken.None).ConfigureAwait(false);
-        var choice = HandOver.Choose(title, picked, p => states.TryGetValue(p, out var s) ? s : new HandOver.PeerState(true, false, 0), audioTrack, HandOver.AudioPlayedBy(profile));
-        switch (choice.Failure)
-        {
-            case HandOver.Failure.NotHeld:
+            var title = await _plays.TitleAsync(item, CancellationToken.None).ConfigureAwait(false);
+            if (title is null)
+            {
                 context.Result = Refused(PlaybackErrorCode.NoCompatibleStream);
                 return;
-            case HandOver.Failure.Busy:
-                _log.LogInformation("MSFP: every paired server holding {Path} is busy now", item.Path);
-                context.Result = Refused(PlaybackErrorCode.RateLimitExceeded);
+            }
+
+            var picked = _plays.PickedCopy(item, title, sourceId);
+            var tracks = _plays.TracksOf(item, title, picked);
+            var audioTrack = audioIndex is { } index && tracks.TryGetValue(index, out var t) && t.StartsWith('a') ? t : string.Empty;
+            var profile = Member<DeviceProfile>(dto, "DeviceProfile");
+            var states = await _plays.PeerStatesAsync(CancellationToken.None).ConfigureAwait(false);
+            var choice = HandOver.Choose(title, picked, p => states.TryGetValue(p, out var s) ? s : new HandOver.PeerState(true, false, 0), audioTrack, HandOver.AudioPlayedBy(profile));
+            switch (choice.Failure)
+            {
+                case HandOver.Failure.NotHeld:
+                    context.Result = Refused(PlaybackErrorCode.NoCompatibleStream);
+                    return;
+                case HandOver.Failure.Busy:
+                    _log.LogInformation("MSFP: every paired server holding {Path} is busy now", item.Path);
+                    context.Result = Refused(PlaybackErrorCode.RateLimitExceeded);
+                    return;
+            }
+
+            if (choice.Way == Way.File)
+            {
+                var play = _plays.Mint(user.Id, item, choice);
+                play.Device = device;
+                play.Shown = title.Chosen == choice.Holder ? _plays.SavedSourceId(item, title, choice) : null;
+                _log.LogInformation("MSFP: {Key} handed over as a file from {Peer}", choice.Holder.Key, choice.Holder.Peer);
+                await PlainAsync(context, next, play, args, dto).ConfigureAwait(false);
                 return;
-        }
+            }
 
-        if (choice.Way == Way.File)
+            // The HLS way: Jellyfin opens the play's source (a live stream,
+            // PairedSources gives it under the play's handle) within this
+            // request.
+            var hls = _plays.Mint(user.Id, item, choice with { Asked = choice.Asked! with { Replaces = replaces } });
+            hls.Replaced = replaced;
+            replaced = null;
+            _log.LogInformation("MSFP: {Key} handed over as HLS from {Peer} ({Delivery})", choice.Holder.Key, choice.Holder.Peer, hls.Asked?.Delivery);
+            context.HttpContext.Items[ItemKey] = hls;
+            args["mediaSourceId"] = hls.Handle;
+            SetMember(dto, "MediaSourceId", hls.Handle);
+            await next().ConfigureAwait(false);
+        }
+        finally
         {
-            var play = _plays.Mint(user.Id, item, choice);
-            play.Device = device;
-            play.Shown = title.Chosen == choice.Holder ? _plays.SavedSourceId(item, title, choice) : null;
-            _log.LogInformation("MSFP: {Key} handed over as a file from {Peer}", choice.Holder.Key, choice.Holder.Peer);
-            await PlainAsync(context, next, play, args, dto).ConfigureAwait(false);
-            return;
+            // Detached for a play that wasn't made (no holder now, busy,
+            // the plain file chosen): stopped, nobody reading it any more.
+            if (replaced is { } left)
+            {
+                _plays.StopDetached(left);
+            }
         }
-
-        // The HLS way: Jellyfin opens the play's source (a live stream,
-        // PairedSources gives it under the play's handle) within this
-        // request.
-        var hls = _plays.Mint(user.Id, item, choice with { Asked = choice.Asked! with { Replaces = replaces } });
-        hls.Replaced = replaced;
-        _log.LogInformation("MSFP: {Key} handed over as HLS from {Peer} ({Delivery})", choice.Holder.Key, choice.Holder.Peer, hls.Asked?.Delivery);
-        context.HttpContext.Items[ItemKey] = hls;
-        args["mediaSourceId"] = hls.Handle;
-        SetMember(dto, "MediaSourceId", hls.Handle);
-        await next().ConfigureAwait(false);
     }
 
     // Jellyfin's universal audio route (jellyfin-web's audio player: a
@@ -373,12 +386,19 @@ public sealed class HandOverFilter : IAsyncActionFilter
     // library (as Jellyfin's own checks, which earlier versions' channel
     // items passed by the channel's access alone); an extra, as the title it
     // belongs to.
+    // Jellyfin's "Allow media playback" too, which it doesn't check at
+    // PlaybackInfo itself: a user without it starts no play of a paired
+    // server's.
     private bool Allowed(MediaBrowser.Controller.Entities.BaseItem item, Jellyfin.Database.Implementations.Entities.User user)
     {
         var title = !item.OwnerId.Equals(Guid.Empty) ? _library.GetItemById(item.OwnerId) : item;
-        return title is not null && item.IsVisibleStandalone(user) && title.IsVisibleStandalone(user)
+        return MayPlay(user) && title is not null && item.IsVisibleStandalone(user) && title.IsVisibleStandalone(user)
             && _library.GetCollectionFolders(title) is { Count: > 0 } folders && folders.Any(f => f.IsVisible(user));
     }
+
+    /// <summary>Whether a user may play at all (Jellyfin's "Allow media playback").</summary>
+    internal static bool MayPlay(Jellyfin.Database.Implementations.Entities.User user) =>
+        Jellyfin.Data.UserEntityExtensions.HasPermission(user, Jellyfin.Database.Implementations.Enums.PermissionKind.EnableMediaPlayback);
 
     // The plain file: Jellyfin's answer keeps only the play's source, its
     // path the request's own address (Jellyfin's own reads take the

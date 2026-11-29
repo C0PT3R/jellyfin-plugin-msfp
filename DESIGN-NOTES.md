@@ -409,12 +409,21 @@ then live with the build:
   `season02-poster.jpg` in the owner's folders for a season only a paired
   server had. Seasons of the plugin's alone don't avoid it; no setting
   of Jellyfin's stops it for one item. The plugin moves such an image
-  (written within 2 minutes, named as Jellyfin names it there) into the
-  season's own metadata folder as soon as Jellyfin saves the item, and
-  Jellyfin keeps showing it from there. Measured: the file is in the
-  owner's folder for about a quarter of a second, at a season's first
-  metadata and at a "replace all images" refresh; at none of the others.
-  An older file of that name is the owner's (an artwork tool's), left.
+  (written within 15 seconds, named as Jellyfin names it there, at an
+  image update) into the season's own metadata folder as soon as Jellyfin
+  saves the item, and Jellyfin keeps showing it from there. Measured: the
+  file is in the owner's folder for about a quarter of a second, at a
+  season's first metadata and at a "replace all images" refresh; at none
+  of the others. Jellyfin writes it with `FileMode.Create`, over a file
+  of that name the owner had (an artwork tool's `season03-poster.jpg` for
+  a season they don't hold): the file's time can't tell the owner's from
+  Jellyfin's, so the plugin copies the owner's own images of that season
+  into its data folder (at each pass, and before the season is made) and
+  puts the one written over back right after moving Jellyfin's out (the
+  review of 2026-11-29, finding 1). An image of the plugin's season that
+  points into the series' folder is always Jellyfin's (its local image
+  provider doesn't read a season of Remote location): one a move missed
+  is moved at the next pass, whatever its age.
   The plugin's season rather than Jellyfin's: it has the number, so
   Jellyfin makes none of its own (its season refresh also drops a
   season of its own with that number and none of the owner's episodes),
@@ -429,8 +438,13 @@ then live with the build:
   only the plugin had, Jellyfin first places the new file in the
   plugin's season (by its number), and an episode's ancestors include its
   season: deleting the plugin's season would have deleted the owner's
-  new episode with it. The plugin lets the episode go of its season
-  first; Jellyfin's next refresh gives it its own (seen live, a season
+  new episode with it. The plugin takes the season's number off (saved,
+  named `msfp-released`), then lets the episode go of its season:
+  Jellyfin finds an episode's season by number (`FindSeasonId`, the
+  series' season pass), and would otherwise put it back before the
+  season goes. Just before deleting any stand-in folder the plugin asks
+  again what is under it, and keeps it when one of the owner's files is
+  (finding 2). Jellyfin's next refresh gives the episode its own (seen live, a season
   folder and a flat series, both ways, the same IDs back when the file
   goes). What Jellyfin made there with no file (missing episodes) goes
   with the plugin's season and comes back at that refresh.
@@ -444,3 +458,19 @@ then live with the build:
   twice and no paired episode shows as missing.
 - **Jellyfin 12.0.** The plugin compiled against Jellyfin 12.0's packages
   with no change: 12.0 is the minimum since.
+- **Reviewed 2026-11-29** (plugin-review, findings 1 to 15). Fixed: the
+  owner's season images (1), the season handed over (2), a move cut off
+  done again at the next pass and run on the plugin's lifetime (3),
+  TheTVDB↔TMDB links from the owner's series too (4), `not-started` and
+  `first-segment-failed` back to `delivery-refused` with the command line
+  found more surely (5), clashing user data merged and a failing item
+  skipped (6), favourites back on a series or season made again (7), the
+  old library kept while anything of the owner's is in it (8), a
+  transcode's place given back once (11), a detached playback stopped
+  when its replacement never opens (12), a choice during a pass applied
+  at its end (13), "the first" library by name (14), the image move's
+  names and retries (15). Not changed: finding 9 (refuted as lasting),
+  and finding 10: MSFP's carrier refuses a capability list at the read
+  (`PlayReader.Capabilities` is off for MSFP), so a play with
+  `capabilities` never reaches the plugin, and a play with no delivery is
+  the baseline.

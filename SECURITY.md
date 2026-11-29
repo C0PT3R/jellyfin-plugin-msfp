@@ -165,13 +165,32 @@ starts at its strictest:
       reverse proxy's access log. It's only useful while its play lives
       (rule 19).
 18. The token is made only after the user's access is checked against the
-    stand-in (Jellyfin's parental rating and access rules) and against its
-    library's folder.
+    stand-in (Jellyfin's parental rating and access rules), against its
+    library's folder, and against Jellyfin's "Allow media playback" (which
+    Jellyfin itself doesn't check at PlaybackInfo). A playback report is
+    matched to a play by its handle for that user only.
 19. A token lapses 60 seconds after it's made when nothing has read it.
     Once read it belongs to one MSFP playback, and ends with Jellyfin's
     stop, or after 3 minutes with neither a read nor a report.
 20. A HEAD request is answered from the catalog (size, etag) and starts no
     playback on the paired server.
+    - The file route serves a copy at Jellyfin's own address, as the type
+      the plugin's own map gives its container (a fixed video or audio
+      type, else `application/octet-stream`), never the paired server's,
+      with `X-Content-Type-Options: nosniff` and
+      `Content-Security-Policy: sandbox; default-src 'none'` (the subtitle
+      and relay routes too): a browser opening its address never runs it
+      as a page.
+    - An answer from the file's first byte is held until its first bytes
+      are checked against the container (EBML, an ISO box, MPEG-TS sync
+      bytes...), and refused whatever the container when they are a
+      playlist or a manifest (`#EXT`, `ffconcat`, XML, SDP): Jellyfin's
+      ffmpeg, which picks its reader by the bytes, never reads one that
+      would make it fetch addresses of this machine's network. The play
+      is then ended.
+    - A subtitle track fetched in parts is bounded as a whole (16 MiB of
+      text, 128 MiB of pictures, at most 720 parts), whatever length the
+      paired server gives the copy.
 21. What a paired server sends is untrusted: the engine checks catalogs,
     answers and media against MSFP's rules; stand-ins are built from those
     checked facts only; a local title's name and year come from the owner

@@ -53,6 +53,32 @@ you:
   replaces the playback there instead of stopping it first, so a pairing
   with one stream left doesn't refuse it.
 
+**Your files stay yours.** When your library saves artwork into media
+folders, Jellyfin writes a paired server's season poster into your
+series' folder, over a `season03-poster.jpg` of yours if there is one;
+the plugin keeps a copy of your season images and puts yours back right
+after moving Jellyfin's out. Nothing of yours is ever under a folder of
+the plugin's when it deletes one (an episode you add to a season only a
+paired server had included). The library chosen for paired servers'
+titles stays chosen when you add another (by default, the first by
+name), and moving them there finishes at the next pass if it was cut
+off.
+
+**Fixed:**
+
+- When a paired server's title you then got yourself had been marked by
+  a user on both (a favourite on each, say), the titles' upkeep stopped
+  there; their watched state and favourites are now merged onto yours.
+- A paired server's file is served at your server's address only as the
+  video or audio type the plugin knows for its container, with headers
+  that keep a browser from running it as a page, and its first bytes are
+  checked: a playlist passed off as a film is refused before Jellyfin's
+  ffmpeg reads it.
+- A paired server's subtitle track can't fill your server's memory
+  (16 MiB of text, 128 MiB of pictures at most).
+- Users without "Allow media playback" can't play paired servers'
+  titles, and a playback report only reaches the reporting user's play.
+
 ## 0.11.1 (2026-11-24)
 
 **Fixed:** after an update from 0.10.x, titles from paired servers

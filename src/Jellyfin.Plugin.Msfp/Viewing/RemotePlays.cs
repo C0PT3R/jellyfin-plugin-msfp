@@ -84,6 +84,18 @@ public sealed class RemotePlays : IHostedService, IDisposable
         _sessions.PlaybackStopped += Stopped;
         _host.Events += Event;
         _sweep = new Timer(_ => Sweep(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+
+        // A play dropped before it opened (its player never asked it, or
+        // it lapsed): the playback it was to replace, detached from its old
+        // play, is stopped, else it holds a stream there until the paired
+        // server's idle limit.
+        Tokens.Dropped = play =>
+        {
+            if (PlayTokens.TakeReplaced(play) is { } old)
+            {
+                StopDetached(old);
+            }
+        };
         return Task.CompletedTask;
     }
 
@@ -475,15 +487,15 @@ public sealed class RemotePlays : IHostedService, IDisposable
             catch (MsfpException e)
             {
                 Remember(play.Peer, e);
-                Tokens.Drop(play);
                 _log.LogInformation("MSFP: {Peer} didn't play {Key}: {Code}", play.Peer, play.Key, e.Code);
-                if (play.Replaced is { } old)
+                if (PlayTokens.TakeReplaced(play) is { } old)
                 {
                     // Refused: the playback it would have replaced goes on
                     // there, and nothing here reads it any more.
-                    play.Replaced = null;
                     _ = StopQuietlyAsync(engine, old.Playback.Id, old.PositionMs);
                 }
+
+                Tokens.Drop(play);
 
                 if (e.Code is MsfpError.StreamLimitReached or MsfpError.ServerBusy or MsfpError.BackingOff)
                 {
@@ -495,7 +507,7 @@ public sealed class RemotePlays : IHostedService, IDisposable
         }
 
         // The playback it replaces was ended by the paired server.
-        play.Replaced = null;
+        PlayTokens.TakeReplaced(play);
         play.Playback = playback;
         play.FirstRead = play.Touched = DateTimeOffset.UtcNow;
         Previews(engine, play);
@@ -650,7 +662,7 @@ public sealed class RemotePlays : IHostedService, IDisposable
         }
 
         var source = e.MediaSourceId ?? e.Session?.PlayState?.MediaSourceId;
-        if ((Tokens.OfHandle(source) ?? Shown(source, e.Session, item.Id)) is { } byHandle && byHandle.Item == item.Id)
+        if ((ByHandle(source, e.Session, item.Id) ?? Shown(source, e.Session, item.Id)) is { } byHandle && byHandle.Item == item.Id)
         {
             if (e.Session?.Id is { } sid)
             {
@@ -662,6 +674,11 @@ public sealed class RemotePlays : IHostedService, IDisposable
 
         return LiveOf(item.Id, e.Session?.PlayState?.LiveStreamId, e.Session?.Id, starting);
     }
+
+    // A play by its handle, for a session's user (another user's handle
+    // ends or keeps alive nothing of theirs); whoever's without a session.
+    private PlayToken? ByHandle(string? source, SessionInfo? session, Guid item) =>
+        session is { UserId: var user } && user != Guid.Empty ? Tokens.OfHandle(source, user, item) : Tokens.OfHandle(source);
 
     // A play by the source ID its client was shown, for a session's user and device.
     private PlayToken? Shown(string? source, SessionInfo? session, Guid item) =>
@@ -748,7 +765,7 @@ public sealed class RemotePlays : IHostedService, IDisposable
         foreach (var session in _sessions.Sessions)
         {
             if (session.NowPlayingItem is not { } item
-                || ((Tokens.OfHandle(session.PlayState?.MediaSourceId) ?? Shown(session.PlayState?.MediaSourceId, session, item.Id)) is { } h && h.Item == item.Id ? h : LiveOf(item.Id, session.PlayState?.LiveStreamId, session.Id)) is not { } play
+                || ((ByHandle(session.PlayState?.MediaSourceId, session, item.Id) ?? Shown(session.PlayState?.MediaSourceId, session, item.Id)) is { } h && h.Item == item.Id ? h : LiveOf(item.Id, session.PlayState?.LiveStreamId, session.Id)) is not { } play
                 || !kept.Add(play))
             {
                 continue;
@@ -812,6 +829,26 @@ public sealed class RemotePlays : IHostedService, IDisposable
 
             play.Playback = null;
             return (playback, InCopy(play, play.PositionMs));
+        }
+    }
+
+    /// <summary>
+    /// A play whose file isn't of its container (<see cref="FileGuard"/>):
+    /// logged once, its playback stopped and the play dropped, so that
+    /// nothing reads that file here.
+    /// </summary>
+    internal void Refused(PlayToken play)
+    {
+        _log.LogWarning("MSFP: {Peer} served {Key} as a file that isn't of its container: refused", play.Peer, play.Key);
+        _ = EndAsync(play, drop: true);
+    }
+
+    /// <summary>Stops a playback <see cref="Detach"/> took away from its play, which no new play replaces.</summary>
+    internal void StopDetached((RemotePlayback Playback, long PositionMs) old)
+    {
+        if (_host.Engine is { } engine)
+        {
+            _ = StopQuietlyAsync(engine, old.Playback.Id, old.PositionMs);
         }
     }
 

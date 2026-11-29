@@ -81,9 +81,12 @@ public sealed class StandIns : IHostedService, IDisposable
     private readonly MediaBrowser.Controller.MediaSegments.IMediaSegmentManager _segments;
     private readonly PeerPreviews _previews;
     private readonly ILibraryMonitor _monitor;
+    private readonly Microsoft.EntityFrameworkCore.IDbContextFactory<Jellyfin.Database.Implementations.JellyfinDbContext> _db;
     private readonly ILogger<StandIns> _log;
     private readonly object _lock = new();
     private readonly SemaphoreSlim _running = new(1, 1);
+    private int _again;
+    private SeasonImages? _seasonImages;
     private Timer? _settle;
     private Timer? _every;
 
@@ -102,8 +105,10 @@ public sealed class StandIns : IHostedService, IDisposable
         MediaBrowser.Controller.MediaSegments.IMediaSegmentManager segments,
         PeerPreviews previews,
         ILibraryMonitor monitor,
+        Microsoft.EntityFrameworkCore.IDbContextFactory<Jellyfin.Database.Implementations.JellyfinDbContext> db,
         ILogger<StandIns> log)
     {
+        _db = db;
         _previews = previews;
         _monitor = monitor;
         _chapters = chapters;
@@ -274,13 +279,13 @@ public sealed class StandIns : IHostedService, IDisposable
 
     /// <summary>
     /// The owner's libraries a kind can go into, for the page: films
-    /// libraries or series libraries, the plugin's own left out, as Jellyfin
-    /// lists them (the first is the default).
+    /// libraries or series libraries, the plugin's own left out, by name
+    /// (the first is the default).
     /// </summary>
     internal IReadOnlyList<Placement.LibraryInfo> LibrariesFor(Shelf shelf)
     {
         var kind = shelf == Shelf.Films ? CollectionTypeOptions.movies : CollectionTypeOptions.tvshows;
-        return _library.GetVirtualFolders().Select(Info).Where(l => !l.Ours && l.Kind == kind).ToList();
+        return Placement.Mine(_library.GetVirtualFolders().Select(Info), kind);
     }
 
     /// <summary>
@@ -370,69 +375,137 @@ public sealed class StandIns : IHostedService, IDisposable
     // saved: Jellyfin saves a season with no folder's images into its
     // series' folder when the library saves artwork into media folders
     // (ImageSaver, "season is virtual under a physical series"), the
-    // plugin's season too. Such an image is moved at once into the season's
+    // plugin's season too, over a file of that name that was there (an
+    // artwork tool's). Such an image is moved at once into the season's
     // own metadata folder, where Jellyfin keeps an image of what has no
-    // folder, so that nothing stays beside the owner's files for a season
-    // they don't hold. One that was already there is the owner's, left.
+    // folder, and the owner's file put back from the plugin's copy of it
+    // (SeasonImages), so that nothing of Jellyfin's stays beside the
+    // owner's files for a season they don't hold. Only an image save, of
+    // a file written within 15 seconds; one that couldn't be moved is moved
+    // at the next pass.
     private void Updated(object? sender, ItemChangeEventArgs e)
     {
-        if (e.Item is not Season season || !PairedSources.IsStandIn(season) || season.Series is not { IsFileProtocol: true, Path: { Length: > 0 } seriesFolder } series)
+        if (!e.UpdateReason.HasFlag(ItemUpdateType.ImageUpdate)
+            || e.Item is not Season season || !PairedSources.IsStandIn(season) || season.Series is not { IsFileProtocol: true, Path: { Length: > 0 } seriesFolder } series)
         {
             return;
         }
 
+        if (MoveSeasonImages(season, seriesFolder, justWritten: true) > 0)
+        {
+            // Saved again once Jellyfin's own save of it is done.
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                    await _library.UpdateItemAsync(season, season.GetParent() ?? series, ItemUpdateType.ImageUpdate, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _log.LogWarning(ex, "MSFP: a paired server's season couldn't be saved with its images moved");
+                }
+            });
+        }
+    }
+
+    // The plugin's copies of the owner's season images (SeasonImages).
+    private SeasonImages? Copies() =>
+        _seasonImages ??= Plugin.Instance is { } p ? new SeasonImages(Path.Combine(p.DataFolderPath, "paired", "season-images")) : null;
+
+    // The images of a plugin's season that Jellyfin saved in its series'
+    // folder, moved into the season's metadata folder (a free name there,
+    // a stale one of another format removed), the owner's file of that
+    // name put back. Just written: as Jellyfin saves the item (within 15
+    // seconds); else every one there (a pass: one a move missed). The
+    // count moved.
+    private int MoveSeasonImages(Season season, string seriesFolder, bool justWritten)
+    {
+        var moved = 0;
         try
         {
             var now = DateTime.UtcNow;
-            var moved = 0;
-            var backdrops = 0;
+            var dir = season.GetInternalMetadataPath();
+            var referenced = season.ImageInfos.Where(i => i.IsLocalFile).Select(i => i.Path).ToHashSet(StringComparer.Ordinal);
             foreach (var image in season.ImageInfos.Where(i => i.IsLocalFile).ToList())
             {
-                var index = image.Type == ImageType.Backdrop ? backdrops++ : 0;
-                if (!File.Exists(image.Path) || !Placement.WrittenBeside(image.Path, seriesFolder, season.IndexNumber, File.GetLastWriteTimeUtc(image.Path), now))
+                if (!File.Exists(image.Path)
+                    || !(justWritten
+                        ? Placement.WrittenBeside(image.Path, seriesFolder, season.IndexNumber, File.GetLastWriteTimeUtc(image.Path), now)
+                        : Placement.SeasonImageBeside(image.Path, seriesFolder, season.IndexNumber)))
                 {
                     continue;
                 }
 
-                var dir = season.GetInternalMetadataPath();
                 Directory.CreateDirectory(dir);
-                var to = Path.Combine(dir, Placement.InternalName(image.Type, index, Path.GetExtension(image.Path)));
-                _monitor.ReportFileSystemChangeBeginning(image.Path);
+                var from = image.Path;
+                var to = Path.Combine(dir, Placement.FreeInternalName(image.Type, Path.GetExtension(from), n => referenced.Contains(Path.Combine(dir, n))));
+                _monitor.ReportFileSystemChangeBeginning(from);
                 try
                 {
-                    File.Move(image.Path, to, true);
+                    File.Move(from, to, true);
+                    try
+                    {
+                        if (Copies()?.Restore(from) == true)
+                        {
+                            _log.LogInformation("MSFP: {Path}, the owner's, put back after Jellyfin wrote over it for a season of a paired server", from);
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        _log.LogWarning(ex, "MSFP: the owner's {Path} couldn't be put back (its copy is kept in the plugin's data folder, paired/season-images)", from);
+                    }
                 }
                 finally
                 {
-                    _monitor.ReportFileSystemChangeComplete(image.Path, false);
+                    _monitor.ReportFileSystemChangeComplete(from, false);
                 }
 
-                _log.LogInformation("MSFP: {Path}, saved by Jellyfin for a season of a paired server, moved out of the series' folder", image.Path);
+                _log.LogInformation("MSFP: {Path}, saved by Jellyfin for a season of a paired server, moved out of the series' folder", from);
+                referenced.Remove(from);
+                referenced.Add(to);
                 image.Path = to;
                 image.DateModified = File.GetLastWriteTimeUtc(to);
-                moved++;
-            }
-
-            if (moved > 0)
-            {
-                // Saved again once Jellyfin's own save of it is done.
-                _ = Task.Run(async () =>
+                foreach (var stale in Placement.Stale(Directory.EnumerateFiles(dir), to, referenced).ToList())
                 {
-                    try
-                    {
-                        await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
-                        await _library.UpdateItemAsync(season, season.GetParent() ?? series, ItemUpdateType.ImageUpdate, CancellationToken.None).ConfigureAwait(false);
-                    }
-                    catch (Exception ex)
-                    {
-                        _log.LogWarning(ex, "MSFP: a paired server's season couldn't be saved with its images moved");
-                    }
-                });
+                    File.Delete(stale);
+                }
+
+                moved++;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _log.LogWarning(ex, "MSFP: an image Jellyfin saved for a paired server's season couldn't be moved out of {Folder}", seriesFolder);
+            _log.LogWarning(ex, "MSFP: an image Jellyfin saved for a paired server's season couldn't be moved out of {Folder} (the next pass tries again)", seriesFolder);
+        }
+
+        return moved;
+    }
+
+    // At a pass, a plugin's season in the owner's series with a folder:
+    // an image a move missed moved now, and the owner's own images of that
+    // season copied (before Jellyfin's first save of the season's images,
+    // or a "replace all images" of the series, writes over them).
+    private async Task KeepSeasonImagesAsync(Season season, Series series, int number, CancellationToken ct)
+    {
+        if (series is not { IsFileProtocol: true, Path: { Length: > 0 } folder })
+        {
+            return;
+        }
+
+        if (MoveSeasonImages(season, folder, justWritten: false) > 0)
+        {
+            await _library.UpdateItemAsync(season, series, ItemUpdateType.ImageUpdate, ct).ConfigureAwait(false);
+        }
+
+        try
+        {
+            var jellyfins = season.ImageInfos.Where(i => i.IsLocalFile).Select(i => i.Path).ToHashSet(StringComparer.Ordinal);
+            Copies()?.Keep(folder, number, jellyfins, DateTime.UtcNow);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.LogWarning(ex, "MSFP: the owner's season images in {Folder} couldn't be copied", folder);
         }
     }
 
@@ -465,8 +538,16 @@ public sealed class StandIns : IHostedService, IDisposable
     /// <summary>One pass: the libraries made, the stand-ins as the catalogs and this server's titles say.</summary>
     internal async Task KeepAsync(CancellationToken ct)
     {
-        if (Plugin.Instance is not { } plugin || !await _running.WaitAsync(0, ct).ConfigureAwait(false))
+        if (Plugin.Instance is not { } plugin)
         {
+            return;
+        }
+
+        if (!await _running.WaitAsync(0, ct).ConfigureAwait(false))
+        {
+            // A pass is running: another at its end (a library chosen
+            // meanwhile, made again, a catalog read).
+            Interlocked.Exchange(ref _again, 1);
             return;
         }
 
@@ -544,6 +625,10 @@ public sealed class StandIns : IHostedService, IDisposable
         finally
         {
             _running.Release();
+            if (Interlocked.Exchange(ref _again, 0) == 1)
+            {
+                Run();
+            }
         }
     }
 
@@ -685,23 +770,24 @@ public sealed class StandIns : IHostedService, IDisposable
         return held;
     }
 
-    // The TMDB series of the stand-ins that Jellyfin's metadata gives a
-    // TheTVDB ID too: a series another paired server keys under tvdb is the
-    // same show (MSFP video section 4.3).
+    // The TMDB↔TheTVDB links of the series here, the owner's (their
+    // identity's TMDB title, as Held() takes it, else Jellyfin's) and the
+    // stand-ins' (Jellyfin's metadata): a series another paired server keys
+    // under tvdb is the same show (MSFP video section 4.3), also once the
+    // stand-in series of a show the owner holds is gone.
     private Dictionary<long, long> Links()
     {
-        var links = new Dictionary<long, long>();
+        var identities = _identifier.Identities;
+        var pairs = new List<(long, long)>();
         foreach (var item in _library.GetItemList(new InternalItemsQuery { IncludeItemTypes = [BaseItemKind.Series], Recursive = true }))
         {
-            if (PairedSources.IsStandIn(item)
-                && Catalog.JellyfinCatalogSource.TmdbId(item.GetProviderId(MetadataProvider.Tmdb)) is { } tmdb
-                && Catalog.JellyfinCatalogSource.TmdbId(item.GetProviderId(MetadataProvider.Tvdb)) is { } tvdb)
-            {
-                links.TryAdd(tmdb, tvdb);
-            }
+            var standIn = PairedSources.IsStandIn(item);
+            var tmdb = (standIn ? null : identities.Of(item.Id)?.Taken) ?? Catalog.JellyfinCatalogSource.TmdbId(item.GetProviderId(MetadataProvider.Tmdb)) ?? 0;
+            var tvdb = Catalog.JellyfinCatalogSource.TmdbId(item.GetProviderId(MetadataProvider.Tvdb)) ?? 0;
+            pairs.Add((tmdb, tvdb));
         }
 
-        return links;
+        return Placement.Links(pairs);
     }
 
     // Where a kind's titles held by no one here go: a library's first
@@ -749,10 +835,17 @@ public sealed class StandIns : IHostedService, IDisposable
                 continue;
             }
 
-            var left = _library.FindByPath(dir, true) is Folder folder
-                ? _library.GetItemList(new InternalItemsQuery { AncestorIds = [folder.Id], Recursive = true }).Count(PairedSources.IsStandIn)
-                : 0;
-            if (left > 0)
+            // The owner's own folder added to it (another location), or a
+            // file of theirs in it: the library is theirs too, kept.
+            if ((old.Locations ?? []).Any(l => !SamePath(l, dir)))
+            {
+                continue;
+            }
+
+            var under = _library.FindByPath(dir, true) is Folder folder
+                ? _library.GetItemList(new InternalItemsQuery { AncestorIds = [folder.Id], Recursive = true })
+                : [];
+            if (under.Any(PairedSources.IsStandIn) || under.Any(i => i.IsFileProtocol && !string.IsNullOrEmpty(i.Path)))
             {
                 continue;
             }
@@ -765,8 +858,10 @@ public sealed class StandIns : IHostedService, IDisposable
         for (var i = 0; i < removals.Count; i++)
         {
             var (shelf, target, dir, old) = removals[i];
-            _log.LogInformation("MSFP: library {Name} removed, the paired servers' titles being in {Target} now", old.Name, target.Name);
-            await _library.RemoveVirtualFolder(old.Name, i == removals.Count - 1).ConfigureAwait(false);
+
+            // Not "made" first: a restart in between then leaves a library
+            // removed at the next pass, never one taken for removed by its
+            // owner.
             var made = Made();
             if (shelf == Shelf.Films)
             {
@@ -778,11 +873,13 @@ public sealed class StandIns : IHostedService, IDisposable
             }
 
             SaveMade(made);
+            _log.LogInformation("MSFP: library {Name} removed, the paired servers' titles being in {Target} now", old.Name, target.Name);
+            await _library.RemoveVirtualFolder(old.Name, i == removals.Count - 1).ConfigureAwait(false);
             try
             {
                 Directory.Delete(dir, true);
             }
-            catch (IOException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 // Its README only: left.
             }
@@ -905,117 +1002,126 @@ public sealed class StandIns : IHostedService, IDisposable
         // of its own from, at its next refresh of the series.
         var refresh = new HashSet<Guid>();
         var episodes = 0;
-        foreach (var w in wanted.Series.Values)
+        try
         {
-            if (w.Episodes.Count == 0)
+            foreach (var w in wanted.Series.Values)
             {
-                continue;
-            }
-
-            // The owner's series of that show, when there is one: the
-            // episodes go into it. A stand-in series of the same show (an
-            // earlier version's, or from before the owner held it) is left
-            // in `existing`, removed at the end once its seasons and
-            // episodes are out of it.
-            var own = w.Local is null ? Placement.SeriesFor(w.Tmdb, w.Tvdb, owned) : null;
-            var series = own ?? await KeepStandInSeriesAsync(library, w, existing, pass, created, ct).ConfigureAwait(false);
-            List<Placement.SeasonInfo> ownSeasons = own is null ? [] : SeasonsOf(own);
-            HashSet<int> held = own is null ? [] : HeldSeasons(own);
-
-            var places = new Dictionary<int, (BaseItem Parent, Season? Season)>();
-            foreach (var (path, e) in w.Episodes)
-            {
-                if (!places.TryGetValue(e.Season, out var place))
+                if (w.Episodes.Count == 0)
                 {
-                    place = await PlaceAsync(series, own is not null, w, e.Season, ownSeasons, held, existing, pass, created, refresh, ct).ConfigureAwait(false);
-                    places[e.Season] = place;
+                    continue;
                 }
 
-                var (parent, season) = place;
-                var seasonId = season?.Id ?? Guid.Empty;
-                var date = pass.Seen.Of(path, e.Copy.Holders.Select(h => h.Peer), pass.Now);
-                existing.Remove(path, out var item);
-                if (item is Episode renumbered && (renumbered.ParentIndexNumber != e.Season || renumbered.IndexNumber != e.Episode))
-                {
-                    // Moved (TMDB's place, another numbering): made again at its new place, its user data kept.
-                    Remove([renumbered]);
-                    item = null;
-                }
+                // The owner's series of that show, when there is one: the
+                // episodes go into it. A stand-in series of the same show (an
+                // earlier version's, or from before the owner held it) is left
+                // in `existing`, removed at the end once its seasons and
+                // episodes are out of it.
+                var own = w.Local is null ? Placement.SeriesFor(w.Tmdb, w.Tvdb, owned) : null;
+                var series = own ?? await KeepStandInSeriesAsync(library, w, existing, pass, created, ct).ConfigureAwait(false);
+                List<Placement.SeasonInfo> ownSeasons = own is null ? [] : SeasonsOf(own);
+                HashSet<int> held = own is null ? [] : HeldSeasons(own);
 
-                if (item is not Episode episode)
+                var places = new Dictionary<int, (BaseItem Parent, Season? Season)>();
+                foreach (var (path, e) in w.Episodes)
                 {
-                    episode = new Episode
+                    if (!places.TryGetValue(e.Season, out var place))
                     {
-                        Id = _library.GetNewItemId(path, typeof(Episode)),
-                        Path = path,
-                        IndexNumber = e.Episode,
-                        ParentIndexNumber = e.Season,
-                        SeasonId = seasonId,
-                        SeasonName = season?.Name,
-                        SeriesId = series.Id,
-                        SeriesName = series.Name,
-                    };
-                    Prepare(episode, parent.Id, date);
-                    SetIds(episode, e.Ids);
-                    Keys(episode, series);
-                    _library.CreateItem(episode, parent);
-                    await episode.ReattachUserDataAsync(ct).ConfigureAwait(false);
-                    if (w.Local is null)
-                    {
-                        created.Add(episode.Id);
-                    }
-                }
-                else
-                {
-                    // Out of the old channel; its metadata asked again when
-                    // it never came (the channel had Jellyfin give it none).
-                    var unread = MoveOut(episode);
-                    if ((unread || Unnamed(episode)) && w.Local is null)
-                    {
-                        created.Add(episode.Id);
+                        place = await PlaceAsync(series, own is not null, w, e.Season, ownSeasons, held, existing, pass, created, refresh, ct).ConfigureAwait(false);
+                        places[e.Season] = place;
                     }
 
-                    if (episode.ParentId != parent.Id || episode.SeriesId != series.Id || episode.SeasonId != seasonId)
+                    var (parent, season) = place;
+                    var seasonId = season?.Id ?? Guid.Empty;
+                    var date = pass.Seen.Of(path, e.Copy.Holders.Select(h => h.Peer), pass.Now);
+                    existing.Remove(path, out var item);
+                    if (item is Episode renumbered && (renumbered.ParentIndexNumber != e.Season || renumbered.IndexNumber != e.Episode))
                     {
-                        // Elsewhere (an earlier version's library, the
-                        // plugin's series of a show the owner now holds,
-                        // another season): moved, as it is.
-                        episode.SeriesId = series.Id;
-                        episode.SeriesName = series.Name;
-                        episode.SeasonId = seasonId;
-                        episode.SeasonName = season?.Name;
+                        // Moved (TMDB's place, another numbering): made again at its new place, its user data kept.
+                        Remove([renumbered]);
+                        item = null;
+                    }
+
+                    if (item is not Episode episode)
+                    {
+                        episode = new Episode
+                        {
+                            Id = _library.GetNewItemId(path, typeof(Episode)),
+                            Path = path,
+                            IndexNumber = e.Episode,
+                            ParentIndexNumber = e.Season,
+                            SeasonId = seasonId,
+                            SeasonName = season?.Name,
+                            SeriesId = series.Id,
+                            SeriesName = series.Name,
+                        };
+                        Prepare(episode, parent.Id, date);
+                        SetIds(episode, e.Ids);
                         Keys(episode, series);
-                        await MoveAsync(episode, parent, ct).ConfigureAwait(false);
+                        _library.CreateItem(episode, parent);
+                        await episode.ReattachUserDataAsync(ct).ConfigureAwait(false);
+                        if (w.Local is null)
+                        {
+                            created.Add(episode.Id);
+                        }
                     }
-                    else if (Keys(episode, series) | unread)
+                    else
                     {
-                        await _library.UpdateItemAsync(episode, parent, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
+                        // Out of the old channel; its metadata asked again when
+                        // it never came (the channel had Jellyfin give it none).
+                        var unread = MoveOut(episode);
+                        if ((unread || Unnamed(episode)) && w.Local is null)
+                        {
+                            created.Add(episode.Id);
+                        }
+
+                        if (episode.ParentId != parent.Id || episode.SeriesId != series.Id || episode.SeasonId != seasonId)
+                        {
+                            // Elsewhere (an earlier version's library, the
+                            // plugin's series of a show the owner now holds,
+                            // another season): moved, as it is.
+                            episode.SeriesId = series.Id;
+                            episode.SeriesName = series.Name;
+                            episode.SeasonId = seasonId;
+                            episode.SeasonName = season?.Name;
+                            Keys(episode, series);
+                            await MoveAsync(episode, parent, ct).ConfigureAwait(false);
+                        }
+                        else if (Keys(episode, series) | unread)
+                        {
+                            await _library.UpdateItemAsync(episode, parent, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
+                        }
                     }
+
+                    var local = w.Local is null ? null : w.Local with { Name = EpisodeName(e), Year = 0, Image = false };
+                    await DescribeAsync(episode, parent, e.Copy, date, local, ct).ConfigureAwait(false);
+                    episodes++;
                 }
-
-                var local = w.Local is null ? null : w.Local with { Name = EpisodeName(e), Year = 0, Image = false };
-                await DescribeAsync(episode, parent, e.Copy, date, local, ct).ConfigureAwait(false);
-                episodes++;
             }
-        }
 
-        // Episodes first, then their seasons and series; a folder's children
-        // read again (those moved out of it stay).
-        var gone = existing.Values.OrderBy(i => i is Episode ? 0 : i is Season ? 1 : 2).ToList();
-        foreach (var folder in gone.OfType<Folder>().ToList())
-        {
-            folder.Children = null;
-            if (!await ReleaseAsync(folder, gone, refresh, ct).ConfigureAwait(false))
+            // Episodes first, then their seasons and series; a folder's children
+            // read again (those moved out of it stay).
+            var gone = existing.Values.OrderBy(i => i is Episode ? 0 : i is Season ? 1 : 2).ToList();
+            foreach (var folder in gone.OfType<Folder>().ToList())
             {
-                gone.Remove(folder);
+                folder.Children = null;
+                if (!await ReleaseAsync(folder, gone, refresh, ct).ConfigureAwait(false))
+                {
+                    gone.Remove(folder);
+                }
             }
-        }
 
-        await RemoveAsync(gone, ct).ConfigureAwait(false);
-        Refresh(created);
-        foreach (var id in refresh)
+            await RemoveAsync(gone, ct).ConfigureAwait(false);
+        }
+        finally
         {
-            _providers.QueueRefresh(id, new MetadataRefreshOptions(new DirectoryService(_fs)), RefreshPriority.Normal);
+            // Whatever stopped the pass: what it made gets its metadata, and
+            // the owner's series their seasons (an episode let go of the
+            // plugin's season gets its own).
+            Refresh(created);
+            foreach (var id in refresh)
+            {
+                _providers.QueueRefresh(id, new MetadataRefreshOptions(new DirectoryService(_fs)), RefreshPriority.Normal);
+            }
         }
 
         return (wanted.Series.Values.Count(s => s.Episodes.Count > 0), episodes);
@@ -1026,15 +1132,20 @@ public sealed class StandIns : IHostedService, IDisposable
     // its season (Episode.GetAncestorIds). An episode file of the owner's
     // that Jellyfin put in the plugin's season (a flat series' new file, by
     // its number) is let go of it first, its season left for Jellyfin's
-    // next refresh of the series to give. What Jellyfin made there with no
-    // file (TheTVDB plugin's missing episodes and their seasons) goes with
-    // it, made again by that refresh. Any other file of the owner's under
-    // it, or one of the paired servers' still wanted: the folder stays this
-    // pass. True when it can go.
+    // next refresh of the series to give. The season's number is taken off
+    // it before (saved, under a name Jellyfin matches nothing by): Jellyfin
+    // finds an episode's season by its number (an episode's refresh, the
+    // series' season pass), and would put the episode back in it before it
+    // goes. What Jellyfin made there with no file (TheTVDB plugin's missing
+    // episodes and their seasons) goes with it, made again by that refresh.
+    // Any other file of the owner's under it, or one of the paired servers'
+    // still wanted: the folder stays this pass, as it was. True when it can
+    // go (Remove checks again just before).
     private async Task<bool> ReleaseAsync(Folder folder, List<BaseItem> gone, HashSet<Guid> refresh, CancellationToken ct)
     {
         var going = gone.Select(i => i.Id).ToHashSet();
         var keep = false;
+        var release = new List<(Episode Episode, BaseItem Parent)>();
         foreach (var under in _library.GetItemList(new InternalItemsQuery { AncestorIds = [folder.Id], Recursive = true }))
         {
             if (going.Contains(under.Id))
@@ -1048,11 +1159,7 @@ public sealed class StandIns : IHostedService, IDisposable
                 if (_library.GetItemById(under.Id) is Episode { } episode
                     && episode.SeasonId == folder.Id && episode.ParentId != folder.Id && episode.GetParent() is { } parent)
                 {
-                    _log.LogInformation("MSFP: {Path} let go of a paired server's season, Jellyfin's to come", episode.Path);
-                    episode.SeasonId = Guid.Empty;
-                    episode.SeasonName = null;
-                    await _library.UpdateItemAsync(episode, parent, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
-                    refresh.Add(episode.SeriesId);
+                    release.Add((episode, parent));
                     continue;
                 }
             }
@@ -1072,8 +1179,39 @@ public sealed class StandIns : IHostedService, IDisposable
             keep = true;
         }
 
-        return !keep;
+        if (keep)
+        {
+            return false;
+        }
+
+        if (release.Count > 0 && folder is Season season && season.IndexNumber is not null)
+        {
+            season.IndexNumber = null;
+            season.Name = Released;
+            await _library.UpdateItemAsync(season, season.GetParent() ?? folder, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
+        }
+
+        foreach (var (episode, parent) in release)
+        {
+            _log.LogInformation("MSFP: {Path} let go of a paired server's season, Jellyfin's to come", episode.Path);
+            episode.SeasonId = Guid.Empty;
+            episode.SeasonName = null;
+            await _library.UpdateItemAsync(episode, parent, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
+            refresh.Add(episode.SeriesId);
+        }
+
+        return true;
     }
+
+    /// <summary>The name of a plugin's season about to go, its number taken off (one no season of Jellyfin's has).</summary>
+    internal const string Released = "msfp-released";
+
+    // Whether an item of the owner's (a file's, not a paired server's) is
+    // under a stand-in folder now, just before it is deleted: Jellyfin's
+    // delete would take it along (its ancestors).
+    private bool OwnersUnder(Folder folder) =>
+        _library.GetItemList(new InternalItemsQuery { AncestorIds = [folder.Id], Recursive = true })
+            .Any(i => i.IsFileProtocol && !string.IsNullOrEmpty(i.Path) && !PairedSources.IsStandIn(i));
 
     // A series nobody here holds: the plugin's own stand-in, in the library
     // its kind goes into (moved there when it is elsewhere), its IDs, a
@@ -1089,6 +1227,10 @@ public sealed class StandIns : IHostedService, IDisposable
             SetIds(series, w);
             series.PresentationUniqueKey = series.CreatePresentationUniqueKey();
             _library.CreateItem(series, library);
+
+            // Made again (its library removed, the old libraries' items
+            // deleted by a scan): its users' favourites back.
+            await series.ReattachUserDataAsync(ct).ConfigureAwait(false);
             if (w.Local is null)
             {
                 created.Add(series.Id);
@@ -1096,7 +1238,10 @@ public sealed class StandIns : IHostedService, IDisposable
         }
         else
         {
-            if (series.ParentId != library.Id)
+            // Elsewhere, or moved by a pass cut off before its seasons and
+            // episodes were saved again (they'd stay in the old library):
+            // moved, its children saved.
+            if (series.ParentId != library.Id || ChildrenBehind(series, library))
             {
                 await MoveAsync(series, library, ct).ConfigureAwait(false);
             }
@@ -1179,32 +1324,66 @@ public sealed class StandIns : IHostedService, IDisposable
             }
 
             Keys(s, series);
+
+            // The owner's own images of that season, copied before
+            // Jellyfin's first save of the season's writes over them.
+            await KeepSeasonImagesAsync(s, series, number, ct).ConfigureAwait(false);
             _library.CreateItem(s, series);
+            await s.ReattachUserDataAsync(ct).ConfigureAwait(false);
             if (w.Local is null)
             {
                 created.Add(s.Id);
             }
         }
-        else if (s.ParentId != series.Id || s.SeriesId != series.Id)
+        else
         {
-            s.SeriesId = series.Id;
-            s.SeriesName = series.Name;
-            Keys(s, series);
-            await MoveAsync(s, series, ct).ConfigureAwait(false);
-        }
-        else if ((s.Name != SeasonName(number) && s.Name == Path.GetFileName(seasonPath)) || Keys(s, series))
-        {
-            if (s.Name == Path.GetFileName(seasonPath))
+            // Its number taken off at a pass that let an episode go of it
+            // (ReleaseAsync), and wanted again: as it was.
+            var renumbered = s.IndexNumber != number;
+            if (renumbered)
             {
+                s.IndexNumber = number;
                 s.Name = SeasonName(number);
             }
 
-            await _library.UpdateItemAsync(s, series, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
+            if (s.ParentId != series.Id || s.SeriesId != series.Id)
+            {
+                s.SeriesId = series.Id;
+                s.SeriesName = series.Name;
+                Keys(s, series);
+                await MoveAsync(s, series, ct).ConfigureAwait(false);
+            }
+            else if ((s.Name != SeasonName(number) && s.Name == Path.GetFileName(seasonPath)) | Keys(s, series) | renumbered)
+            {
+                if (s.Name == Path.GetFileName(seasonPath))
+                {
+                    s.Name = SeasonName(number);
+                }
+
+                await _library.UpdateItemAsync(s, series, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
+            }
+
+            await KeepSeasonImagesAsync(s, series, number, ct).ConfigureAwait(false);
         }
 
         await OutOfChannelAsync(s, series, ct).ConfigureAwait(false);
         await DateAsync(s, series, seasonDate, ct).ConfigureAwait(false);
         return s;
+    }
+
+    // Whether some of a stand-in folder's children aren't under the folder
+    // it is in, as their saved ancestors say (a move cut off before they
+    // were saved again): users with that library alone wouldn't see them.
+    private bool ChildrenBehind(Folder item, Folder parent)
+    {
+        var children = _library.GetItemList(new InternalItemsQuery { AncestorIds = [item.Id], Recursive = true });
+        if (children.Count == 0)
+        {
+            return false;
+        }
+
+        var placed = _library.GetItemList(new InternalItemsQuery { AncestorIds = [parent.Id], ItemIds = children.Select(c => c.Id).ToArray(), Recursive = true }).Count;
+        return placed < children.Count;
     }
 
     // A stand-in under another parent than it should be: moved, as it is
@@ -1808,6 +1987,12 @@ public sealed class StandIns : IHostedService, IDisposable
     {
         foreach (var item in items)
         {
+            if (item is Folder folder && OwnersUnder(folder))
+            {
+                _log.LogWarning("MSFP: {Folder} kept for now: one of the owner's files is under it", folder.Path);
+                continue;
+            }
+
             _library.DeleteItem(item, new DeleteOptions { DeleteFileLocation = false }, false);
         }
     }
@@ -1843,13 +2028,24 @@ public sealed class StandIns : IHostedService, IDisposable
             if (!PairedSources.IsStandIn(local) && local.GetUserDataKeys().Any(keys.Contains)
                 && _library.GetItemById(local.Id) is { } held)
             {
-                await held.ReattachUserDataAsync(ct).ConfigureAwait(false);
-                foreach (var userId in (held.UserData ?? []).Select(d => d.UserId).Distinct())
+                // A user's row of a key the item already has (both
+                // favourited) merged into it first: the reattaching would
+                // fail whole on it. One item failing stops nothing else.
+                try
                 {
-                    if (_users.GetUserById(userId) is { } user && _userData.GetUserData(user, held) is { } data)
+                    await UserDataMerge.MergeClashesAsync(_db, held.Id, held.GetUserDataKeys().ToArray(), ct).ConfigureAwait(false);
+                    await held.ReattachUserDataAsync(ct).ConfigureAwait(false);
+                    foreach (var userId in (held.UserData ?? []).Select(d => d.UserId).Distinct())
                     {
-                        _userData.SaveUserData(user, held, data, UserDataSaveReason.Import, ct);
+                        if (_users.GetUserById(userId) is { } user && _userData.GetUserData(user, held) is { } data)
+                        {
+                            _userData.SaveUserData(user, held, data, UserDataSaveReason.Import, ct);
+                        }
                     }
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    _log.LogWarning(e, "MSFP: what users did with a paired server's title couldn't be moved onto {Name}", held.Name);
                 }
             }
         }

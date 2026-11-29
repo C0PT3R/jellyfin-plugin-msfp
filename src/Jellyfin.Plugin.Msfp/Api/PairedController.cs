@@ -53,7 +53,7 @@ public class PairedController : ControllerBase
 
     /// <summary>The library each kind goes into: one of its kind's, or empty for the first. Then kept in step at once.</summary>
     [HttpPost("Libraries")]
-    public async Task<IActionResult> ChooseLibraries([FromBody] LibraryChoice choice, CancellationToken ct)
+    public async Task<IActionResult> ChooseLibraries([FromBody] LibraryChoice choice)
     {
         if (Plugin.Instance is not { } plugin)
         {
@@ -72,7 +72,10 @@ public class PairedController : ControllerBase
         plugin.Configuration.PeersFilmsLibrary = choice.Films ?? string.Empty;
         plugin.Configuration.PeersSeriesLibrary = choice.Series ?? string.Empty;
         plugin.SaveConfiguration();
-        await _standIns.KeepAsync(ct).ConfigureAwait(false);
+
+        // The plugin's own lifetime, not the request's: a move cut off by a
+        // closed page or a proxy's timeout would leave titles half moved.
+        await _standIns.KeepAsync(CancellationToken.None).ConfigureAwait(false);
         return Ok(_standIns.Status);
     }
 
@@ -82,17 +85,17 @@ public class PairedController : ControllerBase
 
     /// <summary>Makes the libraries again that their owner removed, and fills them.</summary>
     [HttpPost("MakeAgain")]
-    public async Task<IActionResult> MakeAgain(CancellationToken ct)
+    public async Task<IActionResult> MakeAgain()
     {
-        await _standIns.MakeAgainAsync(ct).ConfigureAwait(false);
+        await _standIns.MakeAgainAsync(CancellationToken.None).ConfigureAwait(false);
         return Ok(_standIns.Status);
     }
 
     /// <summary>Keeps the titles in step now, rather than in the next hour.</summary>
     [HttpPost("Keep")]
-    public async Task<IActionResult> Keep(CancellationToken ct)
+    public async Task<IActionResult> Keep()
     {
-        await _standIns.KeepAsync(ct).ConfigureAwait(false);
+        await _standIns.KeepAsync(CancellationToken.None).ConfigureAwait(false);
         return Ok(_standIns.Status);
     }
 }

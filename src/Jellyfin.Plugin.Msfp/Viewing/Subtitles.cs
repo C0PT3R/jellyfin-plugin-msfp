@@ -21,9 +21,21 @@ internal static class Subtitles
     /// <summary>The track's file name at the relay route.</summary>
     public const string Whole = "all.vtt";
 
+    /// <summary>The most a text track weighs, whole or its parts together (as the serving side's whole text).</summary>
+    public const long MaxText = 16L << 20;
+
+    /// <summary>The most a picture track's parts weigh together (rule 8's 128 MiB).</summary>
+    public const long MaxPictures = 128L << 20;
+
+    /// <summary>The most parts fetched: 24 hours of a copy, whatever length the paired server gives it.</summary>
+    public const int MaxParts = 720;
+
     private const int Stretch = 120_000;
 
-    /// <summary>The whole track; null when a part couldn't be fetched.</summary>
+    /// <summary>How many parts a track of that length is fetched in.</summary>
+    internal static int PartsOf(long durationMs) => (int)Math.Clamp((Math.Max(durationMs, 0) + Stretch - 1) / Stretch, 1, MaxParts);
+
+    /// <summary>The whole track; null when a part couldn't be fetched, or the track weighs more than its bound.</summary>
     public static async Task<byte[]?> WholeAsync(MsfpEngine engine, string playback, string track, bool pictures, long durationMs, CancellationToken ct)
     {
         // A text track whole, in one answer (MSFP video section 6.2); its
@@ -32,7 +44,7 @@ internal static class Subtitles
         {
             try
             {
-                var sink = new MemorySink();
+                var sink = new MemorySink(new Budget(MaxText));
                 await engine.FetchAsync(playback, new MediaPath { Kind = MediaKind.Subtitles, Track = track, Whole = true }, string.Empty, sink, ct).ConfigureAwait(false);
                 if (sink.Status == 200)
                 {
@@ -42,29 +54,48 @@ internal static class Subtitles
             catch (MsfpException)
             {
             }
+            catch (TooLargeException)
+            {
+                return null;
+            }
         }
 
-        var parts = (int)Math.Clamp((durationMs + Stretch - 1) / Stretch, 1, 10_000);
+        var parts = PartsOf(durationMs);
         var texts = new byte[]?[parts];
+        var budget = new Budget(pictures ? MaxPictures : MaxText);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var gate = new SemaphoreSlim(4, 4);
-        await Task.WhenAll(Enumerable.Range(0, parts).Select(async n =>
+        try
         {
-            await gate.WaitAsync(ct).ConfigureAwait(false);
-            try
+            await Task.WhenAll(Enumerable.Range(0, parts).Select(async n =>
             {
-                var sink = new MemorySink();
-                await engine.FetchAsync(playback, new MediaPath { Kind = pictures ? MediaKind.Pictures : MediaKind.Subtitles, Track = track, Part = n }, string.Empty, sink, ct).ConfigureAwait(false);
-                texts[n] = sink.Status == 200 ? sink.Body.ToArray() : null;
-            }
-            catch (MsfpException)
-            {
-                texts[n] = null;
-            }
-            finally
-            {
-                gate.Release();
-            }
-        })).ConfigureAwait(false);
+                await gate.WaitAsync(stop.Token).ConfigureAwait(false);
+                try
+                {
+                    var sink = new MemorySink(budget);
+                    await engine.FetchAsync(playback, new MediaPath { Kind = pictures ? MediaKind.Pictures : MediaKind.Subtitles, Track = track, Part = n }, string.Empty, sink, stop.Token).ConfigureAwait(false);
+                    texts[n] = sink.Status == 200 ? sink.Body.ToArray() : null;
+                }
+                catch (MsfpException)
+                {
+                    texts[n] = null;
+                }
+                catch (TooLargeException)
+                {
+                    // Over the bound: the other parts stop too.
+                    await stop.CancelAsync().ConfigureAwait(false);
+                    throw;
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            })).ConfigureAwait(false);
+        }
+        catch (Exception) when (budget.Over && !ct.IsCancellationRequested)
+        {
+            return null;
+        }
 
         if (texts.Any(t => t is null))
         {
@@ -99,7 +130,27 @@ internal static class Subtitles
         return output.ToString();
     }
 
-    private sealed class MemorySink : IResponseSink
+    /// <summary>What a track's fetches may hold together in memory.</summary>
+    internal sealed class Budget(long most)
+    {
+        private long _used;
+
+        public bool Over => Interlocked.Read(ref _used) > most;
+
+        /// <summary>Counts bytes taken; throws <see cref="TooLargeException"/> past the bound.</summary>
+        public void Take(int n)
+        {
+            if (Interlocked.Add(ref _used, n) > most)
+            {
+                throw new TooLargeException();
+            }
+        }
+    }
+
+    /// <summary>A track over its bound.</summary>
+    internal sealed class TooLargeException() : Exception("msfp: a subtitle track over its bound");
+
+    internal sealed class MemorySink(Budget budget) : IResponseSink
     {
         public int Status { get; private set; }
 
@@ -107,6 +158,10 @@ internal static class Subtitles
 
         public void Start(int status, string contentType, long length, string contentRange) => Status = status;
 
-        public ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken ct) => Body.WriteAsync(data, ct);
+        public ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken ct)
+        {
+            budget.Take(data.Length);
+            return Body.WriteAsync(data, ct);
+        }
     }
 }

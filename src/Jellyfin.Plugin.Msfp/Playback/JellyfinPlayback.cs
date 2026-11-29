@@ -234,11 +234,14 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
             // A play that replaces one of this peer's transcodes here counts
             // as it until answered (MSFP Media playing 2.2, step 8): it takes
             // over the old one's place, given back if this one is refused.
-            if (request.Replaces.Length > 0 && _live.TryGetValue(request.Replaces, out var old) && old.Peer == request.Peer.Name && old.TakeOver())
+            // The engine names only one of this peer's playbacks (it checks
+            // replaces against the peer's ID). One that ended meanwhile gave
+            // its place back to the limit: taken there again.
+            if (request.Replaces.Length > 0 && _live.TryGetValue(request.Replaces, out var old) && old.Transcode && old.Place.TakeOver())
             {
                 replaced = old;
             }
-            else
+            else if (!_limit.TryTake())
             {
                 _log.LogInformation("MSFP: {Peer} asked {Title} as {Delivery}: no transcode left on this server", request.Peer.Name, request.Title, DeliveryName(request));
                 throw new MsfpException(MsfpError.ServerBusy);
@@ -275,13 +278,10 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
         catch (Exception e)
         {
             slot?.Release();
-            if (replaced is not null && _live.ContainsKey(request.Replaces))
-            {
-                // The old one goes on, in its place again (ended meanwhile:
-                // the place is given back below).
-                replaced.GiveBack();
-            }
-            else if (transcode)
+
+            // The old one goes on, in its place again; ended meanwhile, the
+            // place was this play's, given back here.
+            if (transcode && (replaced is null || !replaced.Place.GiveBack()))
             {
                 _limit.Give();
             }
@@ -381,7 +381,7 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
 
         _log.LogInformation("MSFP: {Peer}'s playback here ended ({Reason})", live.Peer, reason);
         await _peerSessions.StopAsync(live.Session, handle, live.Item, live.PositionMs).ConfigureAwait(false);
-        if (live.Transcode && !live.TakenOver)
+        if (live.Place.End() && live.Transcode)
         {
             _limit.Give();
         }
@@ -706,16 +706,8 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
         /// <summary>A transcode, counted by the server-wide limit.</summary>
         public bool Transcode { get; init; }
 
-        private int _takenOver;
-
-        /// <summary>Whether a play that replaces this one took its place in the server-wide limit.</summary>
-        public bool TakenOver => Volatile.Read(ref _takenOver) == 1;
-
-        /// <summary>A replacing play takes this transcode's place, once; false when it isn't a transcode or was taken.</summary>
-        public bool TakeOver() => Transcode && Interlocked.CompareExchange(ref _takenOver, 1, 0) == 0;
-
-        /// <summary>The replacing play was refused: the place is this one's again.</summary>
-        public void GiveBack() => Volatile.Write(ref _takenOver, 0);
+        /// <summary>Its place in the server-wide limit, when a transcode.</summary>
+        public TranscodePlace Place { get; } = new();
 
         /// <summary>The engine's count of this playback; null outside the engine.</summary>
         public ISlot? Slot { get; init; }
@@ -757,4 +749,28 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
 
         public ConcurrentDictionary<string, byte[]> Subtitles { get; } = new(StringComparer.Ordinal);
     }
+}
+
+/// <summary>
+/// A transcode's place in the server-wide limit, which one side alone gives
+/// back: the playback when it ends holding it, else the play that took it
+/// over (MSFP Media playing 2.2, step 8). Its state changes atomically, so
+/// a playback ending while a play replacing it is refused gives its place
+/// once, never twice nor never.
+/// </summary>
+internal sealed class TranscodePlace
+{
+    private const int Held = 0;
+    private const int TakenOver = 1;
+    private const int Ended = 2;
+    private int _state;
+
+    /// <summary>A replacing play takes the place, once; false when it was taken, or its playback ended (the place given back).</summary>
+    public bool TakeOver() => Interlocked.CompareExchange(ref _state, TakenOver, Held) == Held;
+
+    /// <summary>The replacing play was refused: the place is the playback's again. False when the playback ended meanwhile: the replacing play gives it back.</summary>
+    public bool GiveBack() => Interlocked.CompareExchange(ref _state, Held, TakenOver) == TakenOver;
+
+    /// <summary>The playback ended: true when it held its place then (it gives it back).</summary>
+    public bool End() => Interlocked.Exchange(ref _state, Ended) == Held;
 }

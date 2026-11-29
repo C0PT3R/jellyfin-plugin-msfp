@@ -725,28 +725,34 @@
                 }, function () { document.querySelector('#MsfpPaired').textContent = "Their titles on your server couldn't be read."; });
             }
             // The library each kind goes into: one of yours (the first by
-            // default); none to choose when you have no library of that kind
-            // (the plugin's own is used).
+            // name until you choose one); none to choose when you have no
+            // library of that kind (the plugin's own is used). A library
+            // picked is saved by its ID, the first one too, so that a
+            // library added later never takes the titles; a kind never
+            // picked stays "the first".
             function msfpPairedLibraries() {
                 ApiClient.getJSON(ApiClient.getUrl('Msfp/Paired/Libraries')).then(function (r) {
                     [['Films', r.films], ['Series', r.series]].forEach(function (k) {
                         var select = document.querySelector('#Msfp' + k[0] + 'Library');
+                        var chosen = k[1].libraries.some(function (x) { return x.id === k[1].chosen; }) ? k[1].chosen : '';
                         select.innerHTML = '';
+                        select.dataset.chosen = chosen;
                         k[1].libraries.forEach(function (l, i) {
                             var o = document.createElement('option');
-                            o.value = i === 0 ? '' : l.id;
-                            o.textContent = l.name + (i === 0 ? ' (the first)' : '');
-                            o.selected = i === 0 ? !k[1].libraries.some(function (x, j) { return j > 0 && x.id === k[1].chosen; }) : l.id === k[1].chosen;
+                            o.value = l.id;
+                            o.textContent = l.name + (i === 0 && chosen === '' ? ' (the first)' : '');
+                            o.selected = chosen === '' ? i === 0 : l.id === chosen;
                             select.appendChild(o);
                         });
                         document.querySelector('#Msfp' + k[0] + 'LibraryBlock').hidden = k[1].libraries.length < 2;
                     });
                 });
             }
-            function msfpChooseLibraries() {
+            function msfpChooseLibraries(e) {
+                e.target.dataset.chosen = e.target.value;
                 msfpPost('Msfp/Paired/Libraries', {
-                    films: document.querySelector('#MsfpFilmsLibrary').value,
-                    series: document.querySelector('#MsfpSeriesLibrary').value
+                    films: document.querySelector('#MsfpFilmsLibrary').dataset.chosen || '',
+                    series: document.querySelector('#MsfpSeriesLibrary').dataset.chosen || ''
                 }).then(msfpPaired, msfpPaired);
             }
             document.querySelector('#MsfpFilmsLibrary').addEventListener('change', msfpChooseLibraries);

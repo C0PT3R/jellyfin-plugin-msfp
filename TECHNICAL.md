@@ -67,8 +67,11 @@ suite saw it is answered `404 not-found`, not `gone`: the engine answers
 it before the host is asked); the skips are content the test server
 lacks, downloads and scans at 0, music, X1. On 12.0, 168 passed and PB7
 failed once (a remux of the suite's 60-second film over before its
-command line was read, then answered `not-playable`; now
-`server-busy`). The update from 0.11.1 to this build passes on 12.4,
+command line was read, then answered `not-playable`). The command line
+the watch read first now counts too, and a job already over is read in
+Jellyfin's log of it (`FFmpeg.*.log`, its output's name the delivery's
+alone); never seen, it is `delivery-refused` (asked again lower), not
+`server-busy`. The update from 0.11.1 to this build passes on 12.4,
 and it pairs, reads and plays both ways with msfp-dotnet's ShareFolder
 0.10.0-preview and msfp-go's `share-folder` 0.11.0 on 12.0 and 12.4.
 
@@ -276,7 +279,11 @@ when Jellyfin can't take it now:
   key it makes, named "MSFP Federation" in Jellyfin's API keys, as a
   device of the delivery's own, with Jellyfin's IDs and closed values
   only. Jellyfin's ffmpeg command line is checked against the order when
-  it starts and at each restart (a seek), then ffprobe reads the first
+  it starts and at each restart (a seek): the first one seen, by the
+  start or by the watch (every quarter second), else, when its process
+  was over before either read it (a remux of a short file), the one in
+  Jellyfin's log of the job, found by its output's name, within 3 seconds
+  of the first segment; then ffprobe reads the first
   output file; any difference (codecs, profile, level, size, pixel
   format, tone mapping, audio, segments) stops the delivery and refuses
   it; a lower bitrate than asked is fine. HDR is kept only when copied
@@ -294,7 +301,10 @@ when Jellyfin can't take it now:
   pictures in 2-minute parts by display set (MSFP video section 6.5),
   copied out by Jellyfin's ffmpeg once per track, bounded as SECURITY.md
   rule 8 says. ASS, fonts, DVD and DVB subtitles aren't served apart this
-  release; they stay inside a `file` play.
+  release; they stay inside a `file` play. As the viewer's side, a track
+  fetched in parts is bounded as a whole: 16 MiB of text, 128 MiB of
+  pictures, at most 720 parts (24 hours), whatever length the paired
+  server gives the copy; past that, the track isn't served.
 - **Seek-bar previews**: Jellyfin's own trickplay, when it has made some
   for the copy (trickplay image extraction on for the library, or its
   "Generate Trickplay Images" task). Of Jellyfin's sets, the one closest
@@ -317,7 +327,11 @@ remux don't count. 0 gives peers no transcode. A peer's play that
 replaces one of its transcodes here (`replaces`, a new audio track or
 quality) takes that transcode's place until it is answered, as MSFP
 Media playing section 2.2 counts them: it isn't refused for the
-transcode it frees.
+transcode it frees. The place is given back once, by whichever ends
+last: the old playback when it ends holding it, else the new play when
+it is refused after the old one ended (one state changed atomically).
+The engine checks `replaces` against the peer's ID, so a peer renamed
+meanwhile is no matter.
 
 Paired servers' playbacks show in Jellyfin's own dashboard: each one a
 session of its own, the paired server's name as the device, "MSFP" as
@@ -336,8 +350,9 @@ extras of the title it belongs to, among the owner's own titles
 
 - **A film or a series nobody here holds** goes into the library the
   owner chose for its kind on the plugin's page (stored as its Jellyfin
-  item ID; empty, or a library that's gone: the first films or series
-  library as Jellyfin lists them), at its first folder.
+  item ID, the first one's too once picked; never picked, or a library
+  that's gone: the first films or series library by name, then ID, never
+  Jellyfin's order), at its first folder.
 - **An episode of a series the owner holds** (by TMDB, then TheTVDB ID;
   of two such series, the one with most of the owner's episodes) goes
   into that series: under the owner's season of its number when that
@@ -347,14 +362,25 @@ extras of the title it belongs to, among the owner's own titles
   the series makes the season when it has none yet); else under a season
   of the plugin's (`msfp://…/s2`, no file). Jellyfin saves the images of
   a season with no folder into its series' folder when the library saves
-  artwork into media folders (`ImageSaver`, the plugin's season too): the
-  plugin moves such an image, written in the last 2 minutes and named as
-  Jellyfin names it there (`season02-poster.jpg`...), into the season's
-  own metadata folder as soon as Jellyfin has saved the item, so that
-  nothing stays beside the owner's files for a season they don't hold
-  (an older file there is the owner's, left). When the owner gets an
-  episode of such a season, the plugin's season goes at its next pass and
-  the paired episodes go under the owner's.
+  artwork into media folders (`ImageSaver`, the plugin's season too),
+  writing over a file of that name (`FileMode.Create`): the plugin moves
+  such an image, written in the last 15 seconds and named as Jellyfin
+  names it there (`season02-poster.jpg`...), into the season's own
+  metadata folder (a free name there, a stale one of another format
+  removed) as soon as Jellyfin has saved the item with an image update,
+  so that nothing stays beside the owner's files for a season they don't
+  hold; one a move missed (an I/O error) is moved at the next pass. The
+  owner's own `season{NN}-{poster,fanart*,banner,landscape,logo}.*` of
+  such a season are copied into the plugin's data folder
+  (`paired/season-images`, with each file's name, size and time) at each
+  pass and before the season is made, and the one Jellyfin wrote over is
+  put back, as it was, right after Jellyfin's is moved out. When the
+  owner gets an episode of such a season, the plugin's season goes at its
+  next pass and the paired episodes go under the owner's: the owner's new
+  episodes are let go of it first, its number taken off it before
+  (`msfp-released`, so that Jellyfin doesn't put them back in it by
+  number), and just before any stand-in folder is deleted the plugin asks
+  again what is under it: one of the owner's files there keeps it.
 - **Only a server with no library of a kind** gets one of the plugin's:
   "Films from paired servers" or "Series from paired servers" (named in
   the server's language; a name changed by the owner stays), over a
@@ -367,6 +393,14 @@ extras of the title it belongs to, among the owner's own titles
   show the owner holds is emptied into theirs and removed (its seasons
   moved or replaced by the owner's, its users' data on the owner's
   series), then the two libraries are removed.
+- **A move cut off** (a restart, an error) is done again at the next
+  pass: a stand-in series whose seasons or episodes aren't all under its
+  library, as their saved ancestors say, is saved again with them. The
+  page's actions run the pass on the plugin's own lifetime, never the
+  request's; one asked while a pass runs runs again at its end.
+- **The plugin's own library** is removed only when nothing of the
+  owner's is in it: no other folder of theirs among its locations, no
+  file of theirs under it.
 - **A move** saves the item under its new parent, then its seasons and
   episodes again, parents first: Jellyfin works out a saved item's
   ancestors (which library it's in, for users' access), not its
@@ -439,8 +473,18 @@ within one folder, and the local copy is in another library, usually
 added before the stand-in goes. The plugin has Jellyfin reattach it to
 the local items sharing its keys, with Jellyfin's own merge (per user,
 the latest played wins), then saves it again per user so that
-Jellyfin's cache and its clients see it. The other way, a stand-in made
-again gets the local copy's user data from Jellyfin itself (a new item).
+Jellyfin's cache and its clients see it. Jellyfin's user data is unique
+by item, user and key, and its reattaching moves all of an item's rows
+at once: a user's row of a key the local item already has (a favourite
+on both) is merged into it first (played and favourite if either is,
+the higher play count, the latest play's position), straight in
+Jellyfin's database, and an item that still fails is logged and skipped,
+never the pass. The other way, a stand-in made again (a film, an
+episode, and now a series or a season of the plugin's) gets its users'
+data back from Jellyfin itself (a new item). TheTVDB↔TMDB links are read
+from the owner's series as well as the stand-ins', so a show two paired
+servers key differently stays one, also once its stand-in series is
+gone.
 Federation off removes the stand-ins; the plugin's own libraries, where
 there are any, stay. One of them its owner removes isn't made again until
 the page's "Make the libraries again".
@@ -490,7 +534,9 @@ own "too many streams" answer), and the way:
   (`delivery-refused`, `target-refused`) is asked again a step lower.
   Picking another audio track makes a new play that names the first in
   `replaces`: the paired server ends the first when the new one starts,
-  and the first is stopped here only if the new one is refused.
+  and the first is stopped here if the new one is refused, isn't made
+  (no holder, busy, the plain file chosen), or is never opened (its
+  player went away: when its token lapses).
 
 The client sees the play's source under the stand-in's saved source ID,
 so that it finds that source's previews. Jellyfin's playback reports go

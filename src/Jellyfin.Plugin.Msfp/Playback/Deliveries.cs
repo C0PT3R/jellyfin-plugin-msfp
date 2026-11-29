@@ -164,6 +164,9 @@ internal sealed class Delivery
     public HashSet<string> Outputs { get; } = new(StringComparer.Ordinal);
 
     public bool Stopping { get; set; }
+
+    /// <summary>The first ffmpeg command line seen for it, whoever read it first (its start, or the watch).</summary>
+    public Made? First { get; set; }
 }
 
 /// <summary>What a delivery reads of its version: its picture's and audio's facts as Jellyfin holds them.</summary>
@@ -358,23 +361,37 @@ internal sealed class Deliveries : BackgroundService
 
             // Jellyfin's command line, read as soon as ffmpeg runs: often,
             // since a remux of a short file may be over (and Jellyfin let
-            // go of its process) within a fraction of a second.
-            Made? made = null;
-            var until = DateTime.UtcNow.AddSeconds(20);
-            while (DateTime.UtcNow < until && made is null && !warm.IsCompleted)
+            // go of its process) within a fraction of a second. The first
+            // one seen is the delivery's, whoever saw it (the watch, every
+            // quarter second, may see it first).
+            var started = DateTime.UtcNow;
+            var until = started.AddSeconds(20);
+            while (DateTime.UtcNow < until && d.First is null && !warm.IsCompleted)
             {
                 await Task.Delay(10, ct).ConfigureAwait(false);
-                made = Capture(d).FirstOrDefault();
+                Capture(d);
             }
 
-            made ??= Capture(d).FirstOrDefault();
-
-            if (made is null)
+            // A little longer once the first segment came: its process may
+            // be gone, its command line then read in Jellyfin's log of it.
+            var after = DateTime.UtcNow.AddSeconds(3);
+            while (d.First is null && DateTime.UtcNow < after)
             {
-                // Jellyfin's ffmpeg wasn't seen running (a remux of a short
-                // file may be over before its command line is read): busy
-                // now, never "not playable".
-                throw new DeliveryRefusedException("not-started", true);
+                Capture(d);
+                if (d.First is null && FromLog(d, o.SourceId, started) is { } logged)
+                {
+                    d.First = logged;
+                    break;
+                }
+
+                await Task.Delay(100, ct).ConfigureAwait(false);
+            }
+
+            if (d.First is not { } made)
+            {
+                // Jellyfin's ffmpeg never seen: refused as a delivery, so
+                // that the peer asks another (lower) one.
+                throw new DeliveryRefusedException("not-started");
             }
 
             var diff = made.Differences(o, source);
@@ -385,7 +402,7 @@ internal sealed class Deliveries : BackgroundService
 
             if (!await warm.ConfigureAwait(false))
             {
-                throw new DeliveryRefusedException("first-segment-failed", true);
+                throw new DeliveryRefusedException("first-segment-failed");
             }
 
             var (width, height) = made.Size(source);
@@ -680,7 +697,9 @@ internal sealed class Deliveries : BackgroundService
                 {
                     if (d.Seen.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(p)))
                     {
-                        found.Add(Made.Parse(args));
+                        var made = Made.Parse(args);
+                        d.First ??= made;
+                        found.Add(made);
                     }
                 }
             }
@@ -691,6 +710,65 @@ internal sealed class Deliveries : BackgroundService
         }
 
         return found;
+    }
+
+    // A delivery's command line as Jellyfin's log of its job holds it
+    // (FFmpeg.*-<date>_<source>_<id>.log in its log folder, the command
+    // line written before ffmpeg starts), when its process ended before it
+    // was seen: the log written since the delivery started whose command
+    // line writes to the job's output (its stem is the delivery's alone).
+    private Made? FromLog(Delivery d, string sourceId, DateTime since)
+    {
+        TranscodingJob? job;
+        try
+        {
+            job = _transcodes.GetTranscodingJob(d.Id);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+
+        if (job?.Path is not { Length: > 0 } output || !Made.IsOutputStem(Path.GetFileNameWithoutExtension(output)))
+        {
+            return null;
+        }
+
+        lock (d.Outputs)
+        {
+            if (d.Outputs.Add(output))
+            {
+                RecordStem(Path.GetFileNameWithoutExtension(output));
+            }
+        }
+
+        try
+        {
+            var dir = _server.ApplicationPaths.LogDirectoryPath;
+            foreach (var log in Directory.EnumerateFiles(dir, "FFmpeg.*.log"))
+            {
+                if (!Path.GetFileName(log).Contains("_" + sourceId + "_", StringComparison.Ordinal)
+                    || File.GetLastWriteTimeUtc(log) < since.AddSeconds(-2))
+                {
+                    continue;
+                }
+
+                using var f = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                var head = new byte[Math.Min(f.Length, 1 << 20)];
+                var n = f.ReadAtLeast(head, head.Length, false);
+                var text = System.Text.Encoding.UTF8.GetString(head, 0, n);
+                if (DeliveryRules.CommandLineIn(text, _encoder.EncoderPath, Path.GetFileNameWithoutExtension(output)) is { } args)
+                {
+                    _log.LogInformation("MSFP delivery {Id}: its ffmpeg was over before it was seen, its command line read in Jellyfin's log", d.Id);
+                    return Made.Parse(args);
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+        }
+
+        return null;
     }
 
     private string? TranscodeFolder()
@@ -983,6 +1061,31 @@ internal static class DeliveryRules
 {
     /// <summary>The segments' length, in seconds.</summary>
     public const int SegmentSeconds = 6;
+
+    /// <summary>
+    /// The arguments of the command line in Jellyfin's log of an ffmpeg job
+    /// (its media source as JSON, then a line of the encoder's path and its
+    /// arguments): the line that starts with the encoder's path and writes
+    /// to the output stem given; null when there's none.
+    /// </summary>
+    public static string? CommandLineIn(string log, string encoderPath, string stem)
+    {
+        if (string.IsNullOrEmpty(encoderPath) || string.IsNullOrEmpty(stem))
+        {
+            return null;
+        }
+
+        foreach (var line in log.Split('\n'))
+        {
+            var l = line.TrimEnd('\r');
+            if (l.StartsWith(encoderPath + " ", StringComparison.Ordinal) && l.Contains(stem, StringComparison.Ordinal))
+            {
+                return l[(encoderPath.Length + 1)..];
+            }
+        }
+
+        return null;
+    }
 
     internal static readonly string[] AllRanges =
         ["SDR", "HDR10", "HDR10Plus", "HLG", "DOVI", "DOVIWithHDR10", "DOVIWithHLG", "DOVIWithSDR", "DOVIWithHDR10Plus", "DOVIWithEL", "DOVIWithELHDR10Plus", "DOVIInvalid"];

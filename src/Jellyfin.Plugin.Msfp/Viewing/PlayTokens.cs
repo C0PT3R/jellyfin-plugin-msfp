@@ -191,10 +191,32 @@ internal sealed class PlayTokens
     public PlayToken? OfHandle(string? handle) =>
         handle is { Length: 32 } && _byHandle.TryGetValue(handle, out var t) && Live(t) ? t : null;
 
+    /// <summary>
+    /// Called once for each play dropped (lapsed, ended, refused): its
+    /// <see cref="PlayToken.Replaced"/> playback, when still held, is
+    /// nobody's any more (<see cref="TakeReplaced"/>).
+    /// </summary>
+    public Action<PlayToken>? Dropped { get; set; }
+
     public void Drop(PlayToken t)
     {
-        _bySecret.TryRemove(Hash(t.Secret), out _);
-        _byHandle.TryRemove(t.Handle, out _);
+        var removed = _bySecret.TryRemove(Hash(t.Secret), out _);
+        removed |= _byHandle.TryRemove(t.Handle, out _);
+        if (removed)
+        {
+            Dropped?.Invoke(t);
+        }
+    }
+
+    /// <summary>The playback a play replaces, taken once (null when none or taken already).</summary>
+    public static (RemotePlayback Playback, long PositionMs)? TakeReplaced(PlayToken t)
+    {
+        lock (t)
+        {
+            var old = t.Replaced;
+            t.Replaced = null;
+            return old;
+        }
     }
 
     /// <summary>The plays not read within <see cref="Lapse"/>, dropped.</summary>
