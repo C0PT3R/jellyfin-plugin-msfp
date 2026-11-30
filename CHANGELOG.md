@@ -4,7 +4,7 @@ What changed in each release of MSFP Federation for Jellyfin, for the
 owners of the servers it runs on. Each release's notes on GitHub are its
 section here.
 
-## Unreleased
+## 0.12.0 (2026-11-29)
 
 **Paired servers' titles are in your own libraries.** A film or a series
 you don't have goes into your films or series library (the first one;
@@ -49,13 +49,13 @@ in Jellyfin's metadata editor to show it.
 **Jellyfin 12.0 or later** (was 12.2): the plugin is built against
 Jellyfin 12.0 and checked on 12.0 to 12.4.
 
-**MSFP Media.** The plugin moves to msfp-dotnet 0.10.0-preview: MSFP's
+**MSFP Media.** The plugin moves to msfp-dotnet 0.11.0-preview: MSFP's
 media language is now MSFP Media version 0 (its own specification, which
 MSFP carries between servers). Servers on this draft and on the one
 before (this plugin 0.11.x, msfp-dotnet 0.8, msfp-go 0.10 and earlier)
 stay paired, but don't understand each other on every point (drafts
 aren't compatible with each other): update every server you pair with
-(this plugin, Overfin, msfp-go 0.11, msfp-dotnet 0.10). What changes for
+(this plugin, Overfin, msfp-go 0.12, msfp-dotnet 0.11). What changes for
 you:
 
 - A paired server's viewers playing your titles without naming a

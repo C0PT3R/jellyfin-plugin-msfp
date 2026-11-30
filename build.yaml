@@ -1,7 +1,7 @@
 ---
 name: "MSFP Federation"
 guid: "505184bf-b92c-487f-a406-bf6b3570fb7f"
-version: "0.11.1.0"
+version: "0.12.0.0"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Federate Jellyfin servers over MSFP, the Media Server Federation Protocol"
@@ -17,9 +17,8 @@ artifacts:
 - "Msfp.Describe.dll"
 - "BouncyCastle.Cryptography.dll"
 changelog: >
-  Fixes titles from paired servers that couldn't be played after an
-  update from 0.10.x ("this client isn't compatible with the media"):
-  they were kept as 0.10.x had read them. At its first start, 0.11.1
-  reads each paired server's titles whole again. Their pictures are
-  no longer converted when only the audio or the container needs it.
-  Like 0.11.0, not compatible with servers on 0.10.x or older.
+  Paired servers' titles go into your own libraries, your users' marks
+  kept. Users with a parental limit see a paired server's titles only
+  once you trust it (off by default: they see none after the update) and
+  only rated ones. On MSFP Media version 0 (msfp-dotnet 0.11.0-preview):
+  update every server you pair with. Jellyfin 12.0 or later.
