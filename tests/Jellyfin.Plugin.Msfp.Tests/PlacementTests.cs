@@ -24,6 +24,20 @@ public class PlacementTests
         new("66666666666666666666666666666666", "Mixed", null, false),
     ];
 
+    // A library whose folders are all empty is never made by Jellyfin
+    // (live check 2026-11-29): the default passes over it to the first one
+    // made; with none made, the first by name; the owner's own choice is
+    // kept, made or not.
+    [Fact]
+    public void TheDefaultPassesOverALibraryJellyfinHasntMade()
+    {
+        bool NotKids(Placement.LibraryInfo l) => l.Name != "Kids' shows";
+        Assert.Equal("Shows", Placement.Choose(Libraries, CollectionTypeOptions.tvshows, null, NotKids)?.Name);
+        Assert.Equal("Kids' shows", Placement.Choose(Libraries, CollectionTypeOptions.tvshows, null, _ => false)?.Name);
+        Assert.Equal("Kids' shows", Placement.Choose(Libraries, CollectionTypeOptions.tvshows, "55555555555555555555555555555555", NotKids)?.Name);
+        Assert.Equal("Kids' shows", Placement.Choose(Libraries, CollectionTypeOptions.tvshows, null, _ => true)?.Name);
+    }
+
     [Fact]
     public void TheFirstLibraryOfAKindByDefaultNeverThePluginsOwn()
     {

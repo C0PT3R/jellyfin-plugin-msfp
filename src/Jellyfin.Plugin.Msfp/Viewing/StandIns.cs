@@ -289,7 +289,7 @@ public sealed class StandIns : IHostedService, IDisposable
     /// <summary>
     /// The owner's libraries a kind can go into, for the page: films
     /// libraries or series libraries, the plugin's own left out, by name
-    /// (the first is the default).
+    /// (the default is the first Jellyfin has made, Placement.Choose).
     /// </summary>
     internal IReadOnlyList<Placement.LibraryInfo> LibrariesFor(Shelf shelf)
     {
@@ -854,16 +854,20 @@ public sealed class StandIns : IHostedService, IDisposable
         (shelf == Shelf.Films ? plugin.Configuration.PeersFilmsLibrary : plugin.Configuration.PeersSeriesLibrary) ?? string.Empty;
 
     // The owner's library for a kind (their choice, else the first of that
-    // kind), at its first folder; one of the plugin's own only when this
-    // server has none of that kind.
+    // kind Jellyfin has made: one whose folders are all empty never is), at
+    // its first folder; one of the plugin's own only when this server has
+    // none of that kind.
     private Target TargetOf(Plugin plugin, Shelf shelf)
     {
         var folders = _library.GetVirtualFolders();
         var kind = shelf == Shelf.Films ? CollectionTypeOptions.movies : CollectionTypeOptions.tvshows;
-        if (Placement.Choose(folders.Select(Info), kind, ChosenFor(plugin, shelf)) is { } pick
+        Folder? FirstFolder(VirtualFolderInfo library) =>
+            (library.Locations ?? []).Select(l => _library.FindByPath(l, true)).OfType<Folder>().FirstOrDefault();
+        bool Ready(Placement.LibraryInfo l) => folders.FirstOrDefault(f => f.ItemId == l.Id) is { } f && FirstFolder(f) is not null;
+        if (Placement.Choose(folders.Select(Info), kind, ChosenFor(plugin, shelf), Ready) is { } pick
             && folders.FirstOrDefault(f => f.ItemId == pick.Id) is { } library)
         {
-            var folder = (library.Locations ?? []).Select(l => _library.FindByPath(l, true)).OfType<Folder>().FirstOrDefault();
+            var folder = FirstFolder(library);
             return new Target(folder, folder is null ? "making" : "ready", library.Name ?? string.Empty, false);
         }
 

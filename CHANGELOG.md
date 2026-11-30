@@ -84,6 +84,10 @@ off.
 
 **Fixed:**
 
+- Paired servers' films or series no longer wait for ever when your first
+  library of that kind by name has only empty folders: by default they go
+  to the first library Jellyfin has made. A library you pick yourself is
+  kept, made or not.
 - When a paired server's title you then got yourself had been marked by
   a user on both (a favourite on each, say), the titles' upkeep stopped
   there; their watched state and favourites are now merged onto yours.

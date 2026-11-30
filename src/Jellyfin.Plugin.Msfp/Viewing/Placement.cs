@@ -42,14 +42,18 @@ internal static class Placement
 
     /// <summary>
     /// The library a kind of title goes into: the one the owner chose, when
-    /// it's still there and of that kind; else the first of that kind as
-    /// Jellyfin lists them; never one of the plugin's own. Null when this
-    /// server has none of that kind.
+    /// it's still there and of that kind; else the first of that kind by
+    /// name that Jellyfin has made (ready: a library whose folders are all
+    /// empty is never made, and titles put there would wait for ever), or
+    /// the first by name when none is; never one of the plugin's own. Null
+    /// when this server has none of that kind.
     /// </summary>
-    public static LibraryInfo? Choose(IEnumerable<LibraryInfo> libraries, CollectionTypeOptions kind, string? chosen)
+    public static LibraryInfo? Choose(IEnumerable<LibraryInfo> libraries, CollectionTypeOptions kind, string? chosen, Func<LibraryInfo, bool>? ready = null)
     {
         var mine = Mine(libraries, kind);
-        return mine.FirstOrDefault(l => !string.IsNullOrEmpty(chosen) && SameId(l.Id, chosen)) ?? mine.FirstOrDefault();
+        return mine.FirstOrDefault(l => !string.IsNullOrEmpty(chosen) && SameId(l.Id, chosen))
+            ?? (ready is null ? null : mine.FirstOrDefault(ready))
+            ?? mine.FirstOrDefault();
     }
 
     /// <summary>
