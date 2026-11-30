@@ -75,6 +75,58 @@ alone); never seen, it is `delivery-refused` (asked again lower), not
 and it pairs, reads and plays both ways with msfp-dotnet's ShareFolder
 0.10.0-preview and msfp-go's `share-folder` 0.11.0 on 12.0 and 12.4.
 
+On 2026-11-29, main (e35b928, msfp-dotnet 0.11.0-preview) live on
+Jellyfin 12.4 and 12.0, each a throwaway container over HTTPS (its own
+certificate), paired with msfp-go's `share-folder` 0.12.0 sharing small
+test files: a G film with a trailer and a featurette, an R film, a PG
+film, a local film (unrated), a TV-Y7 series, and two episodes of a
+series the owner holds in part (the owner's S01E01, theirs S01E02 and
+S01E03). Ratings came from TMDB through Jellyfin's own providers. Two
+users: one with a maximum parental rating of PG (score 10), one without.
+The same results on both versions:
+
+- **Not trusted**: the limited user got none of the paired server's
+  titles in libraries, search, Latest (per library and overall), Next
+  Up, Continue Watching, suggestions and recommendations, the owner's
+  series' episode list, or by ID; the film's extras lists answered 404;
+  PlaybackInfo answered `NotAllowed` for films, episodes and extras. The
+  user without a limit saw and played all of them (the plain file read
+  at its token). Every stand-in carried `1001`.
+- **Trusted** (`POST Msfp/Peers/{id}/Trusted`, kept in `trusted.json`
+  and still on after a restart): at the first pass after the start, the
+  G and PG films, the TV-Y7 series, its season and episode, the episodes
+  in the owner's series and the extras appeared for the limited user
+  everywhere above and played; the R film (rated, above the limit) and
+  the local film (unrated, still `1001`) stayed hidden and were refused.
+- **Trust off again**: every stand-in back at `1001` and hidden 36
+  seconds later (the pass that follows).
+- **Refreshes**: an ordinary refresh and "search for missing metadata"
+  left `1001` as it was; "Replace all metadata" emptied it and the
+  plugin set it again within 0.2 seconds (12.4) and 0.3 seconds (12.0),
+  on a film, a series and an episode; the limited user still saw none
+  of them, listings and search included.
+- **Users' data merged** (UserDataMerge): a user's favourite and
+  watched on a stand-in with a favourite on the owner's new copy, and
+  another user's favourite on the stand-in with favourite and watched
+  on the copy: the stand-in went at the pass 33 to 34 seconds after the
+  scan, both users had their copy watched (play count 1) and favourite,
+  one row per user and key in Jellyfin's database, none left detached,
+  and no error in Jellyfin's log.
+- **The library for paired titles**: with nothing picked, the films
+  went to the first films library by name ("A Films"), not the first
+  made ("B Films"); picking "B Films" saved its ID and moved them at
+  once; adding a "0 Films" library kept the choice (and it stayed after
+  a restart); picking nothing again moved them into "0 Films".
+- **Found**: a films library whose folders are all empty never takes
+  paired servers' films. Jellyfin skips an empty library folder ("is
+  inaccessible or empty, skipping") and makes no folder item for it, so
+  the pass finds no folder to put them in: the page says "making" and
+  no film stand-in is made, while that library is the one picked or the
+  first by name. They came at the next pass once a file was in it. On
+  12.0 and 12.4.
+
+No error of the plugin's in either Jellyfin's log.
+
 `tools/conformance.py` runs that suite (from msfp-spec, beside this
 repository or `$MSFP_CONFORMANCE`) against a Jellyfin with the plugin,
 playing the server's operator through the plugin's API: it accepts the
