@@ -28,6 +28,24 @@ library) still gets the plugin's own for that kind, as before.
 **What each paired server provides** is listed on the plugin's page, for
 you alone: on your users' screens their titles look like your own.
 
+**Users with a parental limit see only the paired servers you trust.**
+A user with a maximum parental rating no longer gets a paired server's
+titles unless you trust that server: **Trusted for users with a parental
+limit**, under **Manage…** for a pairing and under a group's
+**Settings…** for every server the group pairs you with. It's off by
+default, so after the update these users see no paired server's titles
+until you switch it on. From a trusted server they see the titles rated
+within their limit; a title with no rating yet (its metadata hasn't come,
+or it's a title TMDB doesn't know) stays hidden from them. They're hidden
+everywhere (libraries, search, home rows) and can't be played; titles
+already on your server are hidden from them at the plugin's first pass
+after the update, two minutes after Jellyfin starts (until then they can
+still be listed, not played). Users without a maximum rating see
+everything as before. To hide them, the
+plugin gives these titles the custom rating `1001` (above every rating
+system's highest); you can rate a trusted server's unrated title yourself
+in Jellyfin's metadata editor to show it.
+
 **Jellyfin 12.0 or later** (was 12.2): the plugin is built against
 Jellyfin 12.0 and checked on 12.0 to 12.4.
 

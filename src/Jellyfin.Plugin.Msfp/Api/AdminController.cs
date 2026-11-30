@@ -185,9 +185,11 @@ public class AdminController : ControllerBase
     private readonly JellyfinPlayback _playback;
     private readonly Identification.Identifier _identifier;
     private readonly CopyKeeper _copies;
+    private readonly Trusted _trust;
 
-    public AdminController(EngineHost host, HostCatalog catalog, WantsKeeper wants, JellyfinPlayback playback, Identification.Identifier identifier, CopyKeeper copies)
+    public AdminController(EngineHost host, HostCatalog catalog, WantsKeeper wants, JellyfinPlayback playback, Identification.Identifier identifier, CopyKeeper copies, Trusted trust)
     {
+        _trust = trust;
         _copies = copies;
         _host = host;
         _catalog = catalog;
@@ -405,6 +407,7 @@ public class AdminController : ControllerBase
     {
         await e.BlockPeerAsync(id, ct).ConfigureAwait(false);
         _wants.Forget(id);
+        _trust.SetPeer(id, false);
         return (object)new { ok = true };
     });
 
@@ -418,6 +421,7 @@ public class AdminController : ControllerBase
         catch (MsfpException x) when (x.Code == MsfpError.NotFound)
         {
             _wants.Forget(id);
+            _trust.SetPeer(id, false);
         }
 
         return new { ok = true };
@@ -429,6 +433,7 @@ public class AdminController : ControllerBase
     {
         await e.EndAsync(id, ct).ConfigureAwait(false);
         _wants.Forget(id);
+        _trust.SetPeer(id, false);
         return new { ok = true };
     });
 
@@ -485,6 +490,19 @@ public class AdminController : ControllerBase
     {
         await e.SetLocalAsync(id, request.On, ct).ConfigureAwait(false);
         return View(await e.PeerAsync(id, ct).ConfigureAwait(false));
+    });
+
+    /// <summary>
+    /// Whether users with a parental rating limit get this paired server's
+    /// titles (those with a rating within their limit). Off by default; a
+    /// group it is paired through can trust it too.
+    /// </summary>
+    [HttpPost("Peers/{id}/Trusted")]
+    public Task<ContentResult> SetTrusted(string id, [FromBody] SwitchRequest request, CancellationToken ct) => Run(async e =>
+    {
+        var p = await e.PeerAsync(id, ct).ConfigureAwait(false);
+        _trust.SetPeer(p.Id, request.On);
+        return View(p);
     });
 
     /// <summary>The libraries the peer offers this server, asked now, those read marked.</summary>
@@ -597,7 +615,7 @@ public class AdminController : ControllerBase
     public Task<ContentResult> Groups(CancellationToken ct) => Run(async e =>
     {
         var peers = await e.PeersAsync(ct).ConfigureAwait(false);
-        return (await e.GroupsAsync(ct).ConfigureAwait(false)).Select(g => GroupJson(g, peers)).ToList();
+        return (await e.GroupsAsync(ct).ConfigureAwait(false)).Select(g => GroupJson(g, peers, _trust.Group(g.Id))).ToList();
     });
 
     /// <summary>Founds a group, this server its owner.</summary>
@@ -611,7 +629,7 @@ public class AdminController : ControllerBase
             await e.SetGroupAnswerAsync(g.Id, true, ct).ConfigureAwait(false);
         }
 
-        return GroupJson(await e.GroupAsync(g.Id, ct).ConfigureAwait(false), []);
+        return GroupJson(await e.GroupAsync(g.Id, ct).ConfigureAwait(false), [], false);
     });
 
     /// <summary>Changes a group's name and settings (the owner only).</summary>
@@ -681,6 +699,17 @@ public class AdminController : ControllerBase
         _identifier.Poke();
     });
 
+    /// <summary>
+    /// Whether users with a parental rating limit get the titles of the
+    /// servers this group pairs this one with. Off by default.
+    /// </summary>
+    [HttpPost("Groups/{id}/Trusted")]
+    public Task<ContentResult> SetGroupTrusted(string id, [FromBody] SwitchRequest request, CancellationToken ct) => Act(async e =>
+    {
+        var g = await e.GroupAsync(id, ct).ConfigureAwait(false);
+        _trust.SetGroup(g.Id, request.On);
+    });
+
     /// <summary>Names a member admin, or removes its role (the owner only).</summary>
     [HttpPost("Groups/{id}/Admin")]
     public Task<ContentResult> GroupAdmin(string id, [FromBody] GroupActionRequest r, CancellationToken ct) => Act(e => e.SetAdminAsync(id, r.Member, r.On, ct));
@@ -734,15 +763,23 @@ public class AdminController : ControllerBase
 
     /// <summary>Leaves a group (or gives up joining it); End lists the pairings that end too.</summary>
     [HttpPost("Groups/{id}/Leave")]
-    public Task<ContentResult> LeaveGroup(string id, [FromBody] GroupActionRequest r, CancellationToken ct) => Act(e => e.LeaveGroupAsync(id, r.Ask, ct));
+    public Task<ContentResult> LeaveGroup(string id, [FromBody] GroupActionRequest r, CancellationToken ct) => Act(async e =>
+    {
+        await e.LeaveGroupAsync(id, r.Ask, ct).ConfigureAwait(false);
+        _trust.SetGroup(id, false);
+    });
 
     /// <summary>Dissolves a group (the owner only).</summary>
     [HttpPost("Groups/{id}/Dissolve")]
-    public Task<ContentResult> DissolveGroup(string id, [FromBody] GroupActionRequest r, CancellationToken ct) => Act(e => e.DissolveGroupAsync(id, r.KeepPairings, ct));
+    public Task<ContentResult> DissolveGroup(string id, [FromBody] GroupActionRequest r, CancellationToken ct) => Act(async e =>
+    {
+        await e.DissolveGroupAsync(id, r.KeepPairings, ct).ConfigureAwait(false);
+        _trust.SetGroup(id, false);
+    });
 
     // A group as the page shows it: the pairings with its members, and those
     // made through it (Only: nothing else holds them).
-    private static object GroupJson(GroupView g, IReadOnlyList<PeerView> peers)
+    private static object GroupJson(GroupView g, IReadOnlyList<PeerView> peers, bool trusted)
     {
         var names = g.Members.ToDictionary(m => m.Id, m => m.Name, StringComparer.Ordinal);
         var byId = peers.ToDictionary(p => p.Id, StringComparer.Ordinal);
@@ -758,6 +795,7 @@ public class AdminController : ControllerBase
             accept = g.Accept,
             offers = g.Offers.Count,
             local = g.Local,
+            trusted,
             pool = g.Pool,
             dissolved = g.Dissolved,
             joining = g.Joining,
@@ -820,8 +858,10 @@ public class AdminController : ControllerBase
     private Task<ContentResult> Run<T>(Func<MsfpEngine, Task<T>> action, bool off = false) =>
         Run(async e => (object)(await action(e).ConfigureAwait(false))!, off);
 
-    private static object View(PeerView p) => new
+    private object View(PeerView p) => new
     {
+        trusted = _trust.Peer(p.Id),
+        trustedByGroup = !_trust.Peer(p.Id) && _trust.Of(p),
         core = p.Core,
         local = p.Local,
         readFailed = ReadFailed.Of(p.Reading),

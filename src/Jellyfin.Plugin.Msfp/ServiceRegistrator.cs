@@ -39,6 +39,7 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<JellyfinPlayback>>()));
         serviceCollection.AddSingleton<EngineHost>();
         serviceCollection.AddSingleton<WantsKeeper>();
+        serviceCollection.AddSingleton<Trusted>();
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<EngineHost>());
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<WantsKeeper>());
         serviceCollection.AddHostedService<CatalogWatcher>();

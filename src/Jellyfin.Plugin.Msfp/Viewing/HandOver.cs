@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.Dto;
+using MediaBrowser.Model.Globalization;
 using MediaBrowser.Model.MediaInfo;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -57,7 +58,8 @@ internal static class HandOver
     /// <param name="RefusedFile">It refused delivery file since its catalog was last read.</param>
     /// <param name="CapKbps">The pairing's bitrate cap (its limits for us); 0 for none.</param>
     /// <param name="Down">It didn't answer lately (its last reading, or a play, failed that way), and hasn't been read since.</param>
-    internal sealed record PeerState(bool Free, bool RefusedFile, int CapKbps, bool Down = false);
+    /// <param name="Trusted">The operator trusts it for users with a parental limit (<see cref="Kids"/>).</param>
+    internal sealed record PeerState(bool Free, bool RefusedFile, int CapKbps, bool Down = false, bool Trusted = false);
 
     /// <summary>
     /// The play to make of a title: the holder chosen for the stand-in (its
@@ -65,16 +67,19 @@ internal static class HandOver
     /// best) when a stream is free on it and it isn't down; else the next
     /// such holder, its best copy; else, every free holder being down, the
     /// first of them (it may be back). The way follows the copy and the
-    /// server.
+    /// server. For a user with a parental limit (<paramref name="trustedOnly"/>),
+    /// only the holders the operator trusts: none of them, the title isn't
+    /// held for that user.
     /// </summary>
     /// <param name="title">The title's holders, best first.</param>
     /// <param name="picked">The copy picked (its ID on the stand-in's holder), null for none.</param>
     /// <param name="state">What is known of each holder.</param>
     /// <param name="audioTrack">The audio track asked, for HLS ("" for the copy's default).</param>
     /// <param name="audioPlayed">Whether the client plays an audio codec as it is (HLS: copied, else converted).</param>
-    internal static Choice Choose(Playable title, string? picked, Func<string, PeerState> state, string audioTrack = "", Func<string, bool>? audioPlayed = null)
+    /// <param name="trustedOnly">Only the trusted holders (a user with a parental limit).</param>
+    internal static Choice Choose(Playable title, string? picked, Func<string, PeerState> state, string audioTrack = "", Func<string, bool>? audioPlayed = null, bool trustedOnly = false)
     {
-        if (title.Holders.Count == 0)
+        if (title.Holders.Count == 0 || (trustedOnly && !title.Holders.Any(h => state(h.Peer).Trusted)))
         {
             return Choice.Failed(Failure.NotHeld);
         }
@@ -84,7 +89,7 @@ internal static class HandOver
             foreach (var holder in title.Holders)
             {
                 var s = state(holder.Peer);
-                if (!s.Free || s.Down != down)
+                if (!s.Free || s.Down != down || (trustedOnly && !s.Trusted))
                 {
                     continue;
                 }
@@ -178,7 +183,8 @@ internal static class HandOver
 
 /// <summary>
 /// The PlaybackInfo filter of the hand-over (<see cref="HandOver"/>): on a
-/// stand-in, the user's access checked (libraries, parental rating), the
+/// stand-in, the user's access checked (libraries, parental rating; with a
+/// parental limit, a trusted holder and a rating, <see cref="Kids"/>), the
 /// holder and the way chosen, and a play made (<see cref="PlayToken"/>);
 /// Jellyfin then answers with that play's source only, its path at the
 /// request's own address. Every other request goes through untouched.
@@ -192,10 +198,12 @@ public sealed class HandOverFilter : IAsyncActionFilter
     private readonly IUserManager _users;
     private readonly IMediaSourceManager _sources;
     private readonly RemotePlays _plays;
+    private readonly ILocalizationManager _localization;
     private readonly ILogger<HandOverFilter> _log;
 
-    public HandOverFilter(ILibraryManager library, IUserManager users, IMediaSourceManager sources, RemotePlays plays, ILogger<HandOverFilter> log)
+    public HandOverFilter(ILibraryManager library, IUserManager users, IMediaSourceManager sources, RemotePlays plays, ILocalizationManager localization, ILogger<HandOverFilter> log)
     {
+        _localization = localization;
         _library = library;
         _users = users;
         _sources = sources;
@@ -223,7 +231,8 @@ public sealed class HandOverFilter : IAsyncActionFilter
         }
 
         var claim = context.HttpContext.User.FindFirst("Jellyfin-UserId")?.Value;
-        if (!Guid.TryParse(claim, out var userId) || _users.GetUserById(userId) is not { } user || !Allowed(item, user))
+        if (!Guid.TryParse(claim, out var userId) || _users.GetUserById(userId) is not { } user || !Allowed(item, user)
+            || !await KidsAllowedAsync(item, user).ConfigureAwait(false))
         {
             _log.LogInformation("MSFP: a paired server's title asked without access to it");
             context.Result = Refused(PlaybackErrorCode.NotAllowed);
@@ -287,7 +296,7 @@ public sealed class HandOverFilter : IAsyncActionFilter
             var audioTrack = audioIndex is { } index && tracks.TryGetValue(index, out var t) && t.StartsWith('a') ? t : string.Empty;
             var profile = Member<DeviceProfile>(dto, "DeviceProfile");
             var states = await _plays.PeerStatesAsync(CancellationToken.None).ConfigureAwait(false);
-            var choice = HandOver.Choose(title, picked, p => states.TryGetValue(p, out var s) ? s : new HandOver.PeerState(true, false, 0), audioTrack, HandOver.AudioPlayedBy(profile));
+            var choice = HandOver.Choose(title, picked, p => states.TryGetValue(p, out var s) ? s : new HandOver.PeerState(true, false, 0), audioTrack, HandOver.AudioPlayedBy(profile), Kids.Limited(user));
             switch (choice.Failure)
             {
                 case HandOver.Failure.NotHeld:
@@ -342,6 +351,7 @@ public sealed class HandOverFilter : IAsyncActionFilter
     {
         var claim = context.HttpContext.User.FindFirst("Jellyfin-UserId")?.Value;
         if (!Guid.TryParse(claim, out var userId) || _users.GetUserById(userId) is not { } user || !Allowed(item, user)
+            || !await KidsAllowedAsync(item, user).ConfigureAwait(false)
             || await _plays.TitleAsync(item, CancellationToken.None).ConfigureAwait(false) is not { } title)
         {
             context.Result = new NotFoundResult();
@@ -355,7 +365,7 @@ public sealed class HandOverFilter : IAsyncActionFilter
         if (play is null)
         {
             var states = await _plays.PeerStatesAsync(CancellationToken.None).ConfigureAwait(false);
-            var choice = HandOver.Choose(title, null, p => states.TryGetValue(p, out var s) ? s : new HandOver.PeerState(true, false, 0));
+            var choice = HandOver.Choose(title, null, p => states.TryGetValue(p, out var s) ? s : new HandOver.PeerState(true, false, 0), trustedOnly: Kids.Limited(user));
             if (choice.Failure != HandOver.Failure.None || choice.Way != Way.File)
             {
                 _log.LogInformation("MSFP: {Path} can't be played as a file now", item.Path);
@@ -394,6 +404,29 @@ public sealed class HandOverFilter : IAsyncActionFilter
         var title = !item.OwnerId.Equals(Guid.Empty) ? _library.GetItemById(item.OwnerId) : item;
         return MayPlay(user) && title is not null && item.IsVisibleStandalone(user) && title.IsVisibleStandalone(user)
             && _library.GetCollectionFolders(title) is { Count: > 0 } folders && folders.Any(f => f.IsVisible(user));
+    }
+
+    // A user with a parental limit gets a paired server's title only rated,
+    // and held by a server the operator trusts (Kids): whatever its stored
+    // score says (a full replace of its metadata emptied its custom rating,
+    // a pass hasn't run since the trust changed). A play of it this user is
+    // on is refused too. A user blocking unrated items, with no limit,
+    // still gets no unrated one (Kids.Hidden rates it).
+    private async Task<bool> KidsAllowedAsync(MediaBrowser.Controller.Entities.BaseItem item, Jellyfin.Database.Implementations.Entities.User user)
+    {
+        var rated = Kids.Rated(item, _localization, _library);
+        if (!Kids.Limited(user))
+        {
+            return Kids.MayPlay(user, item, false, rated);
+        }
+
+        if (!rated || await _plays.TitleAsync(item, CancellationToken.None).ConfigureAwait(false) is not { } title)
+        {
+            return false;
+        }
+
+        var states = await _plays.PeerStatesAsync(CancellationToken.None).ConfigureAwait(false);
+        return Kids.MayPlay(user, item, title.Holders.Any(h => states.TryGetValue(h.Peer, out var s) && s.Trusted), rated);
     }
 
     /// <summary>Whether a user may play at all (Jellyfin's "Allow media playback").</summary>

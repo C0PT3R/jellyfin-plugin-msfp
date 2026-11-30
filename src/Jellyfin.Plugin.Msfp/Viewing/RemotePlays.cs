@@ -48,6 +48,7 @@ public sealed class RemotePlays : IHostedService, IDisposable
     private readonly IConfigurationManager _config;
     private readonly ILibraryManager _library;
     private readonly PeerPreviews _previews;
+    private readonly Federation.Trusted _trust;
     private readonly ILogger<RemotePlays> _log;
 
     // Remembered: the paired servers that refused delivery file (until their
@@ -59,8 +60,9 @@ public sealed class RemotePlays : IHostedService, IDisposable
     private readonly ConcurrentDictionary<string, DateTimeOffset> _downSince = new(StringComparer.Ordinal);
     private Timer? _sweep;
 
-    public RemotePlays(EngineHost host, StandIns standIns, ISessionManager sessions, IConfigurationManager config, ILibraryManager library, PeerPreviews previews, ILogger<RemotePlays> log)
+    public RemotePlays(EngineHost host, StandIns standIns, ISessionManager sessions, IConfigurationManager config, ILibraryManager library, PeerPreviews previews, Federation.Trusted trust, ILogger<RemotePlays> log)
     {
+        _trust = trust;
         _library = library;
         _previews = previews;
         _host = host;
@@ -164,18 +166,18 @@ public sealed class RemotePlays : IHostedService, IDisposable
         foreach (var p in await engine.PeersAsync(ct).ConfigureAwait(false))
         {
             states[p.Id] = State(p.Id, p.TheirLimits, Tokens.Holding(p.Id), _busyUntil.TryGetValue(p.Id, out var until) && until > now, _refusedFile.ContainsKey(p.Id),
-                Down(p.Reading, _downSince.TryGetValue(p.Id, out var since) ? since : null));
+                Down(p.Reading, _downSince.TryGetValue(p.Id, out var since) ? since : null), _trust.Of(p));
         }
 
         return states;
     }
 
-    /// <summary>A paired server's state for a choice, from its limits for us (null: not known), our plays holding a stream on it and what was remembered.</summary>
-    internal static HandOver.PeerState State(string peer, Limits? theirs, int holding, bool busyLately, bool refusedFile, bool down = false)
+    /// <summary>A paired server's state for a choice, from its limits for us (null: not known), our plays holding a stream on it, what was remembered, and whether the operator trusts it for users with a parental limit.</summary>
+    internal static HandOver.PeerState State(string peer, Limits? theirs, int holding, bool busyLately, bool refusedFile, bool down = false, bool trusted = false)
     {
         _ = peer;
         var free = !busyLately && (theirs is null || holding < theirs.Streams);
-        return new HandOver.PeerState(free, refusedFile, theirs?.BitrateKbps ?? 0, down);
+        return new HandOver.PeerState(free, refusedFile, theirs?.BitrateKbps ?? 0, down, trusted);
     }
 
     /// <summary>

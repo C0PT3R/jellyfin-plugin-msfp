@@ -110,6 +110,7 @@ Once paired, click **Manage…** on the other server's entry to configure sharin
 
 - **You share with it:** Choose which of your libraries the other server can access. Nothing is shared by default.
 - **You show on your server:** Choose which of its libraries appear in your Jellyfin. All libraries are shown by default, including new ones.
+- **Trusted for users with a parental limit:** Off by default: users with a maximum parental rating see nothing this server holds. On, they see its titles that have a rating within their limit; a title with no rating yet stays hidden from them. A group's **Settings…** has the same switch for all the servers it pairs you with.
 - **What its viewers may use here:** Configure simultaneous streams, transcoding sessions and bitrate limits. The defaults are 2 streams, 1 transcode and no bitrate cap. Downloads and scans are off (0) unless you allow some.
 
 Your friend's titles should now appear among your own: their films in your films library, their series in your series library, and their episodes of a series you have in that series. If you have several films or series libraries, choose which one receives them under **Their titles on your server** (the first one by default). Your users see them as they see that library: no permission to change.

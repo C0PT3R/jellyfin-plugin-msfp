@@ -82,6 +82,7 @@ public sealed class StandIns : IHostedService, IDisposable
     private readonly PeerPreviews _previews;
     private readonly ILibraryMonitor _monitor;
     private readonly Microsoft.EntityFrameworkCore.IDbContextFactory<Jellyfin.Database.Implementations.JellyfinDbContext> _db;
+    private readonly Trusted _trust;
     private readonly ILogger<StandIns> _log;
     private readonly object _lock = new();
     private readonly SemaphoreSlim _running = new(1, 1);
@@ -106,8 +107,10 @@ public sealed class StandIns : IHostedService, IDisposable
         PeerPreviews previews,
         ILibraryMonitor monitor,
         Microsoft.EntityFrameworkCore.IDbContextFactory<Jellyfin.Database.Implementations.JellyfinDbContext> db,
+        Trusted trust,
         ILogger<StandIns> log)
     {
+        _trust = trust;
         _db = db;
         _previews = previews;
         _monitor = monitor;
@@ -134,6 +137,10 @@ public sealed class StandIns : IHostedService, IDisposable
     }
 
     private volatile Wanted? _wanted;
+
+    // At the last pass: each stand-in's holders, and the paired servers
+    // trusted for users with a parental limit (Kids).
+    private volatile Trust? _trustNow;
 
     /// <summary>
     /// A film's or an episode's copies, by its stand-in's path, as the last
@@ -218,6 +225,7 @@ public sealed class StandIns : IHostedService, IDisposable
         _library.ItemUpdated += Updated;
         _host.Events += Event;
         _identifier.Identities.Changed += IdentitiesChanged;
+        _trust.Changed += TrustChanged;
         if (Plugin.Instance is { } plugin)
         {
             plugin.ConfigurationChanged += SettingsSaved;
@@ -250,6 +258,7 @@ public sealed class StandIns : IHostedService, IDisposable
         _library.ItemUpdated -= Updated;
         _host.Events -= Event;
         _identifier.Identities.Changed -= IdentitiesChanged;
+        _trust.Changed -= TrustChanged;
         if (Plugin.Instance is { } plugin)
         {
             plugin.ConfigurationChanged -= SettingsSaved;
@@ -371,6 +380,8 @@ public sealed class StandIns : IHostedService, IDisposable
 
     private void IdentitiesChanged(object? sender, EventArgs e) => Soon();
 
+    private void TrustChanged(object? sender, EventArgs e) => Soon();
+
     // A season of the plugin's in the owner's series, its images just
     // saved: Jellyfin saves a season with no folder's images into its
     // series' folder when the library saves artwork into media folders
@@ -385,6 +396,7 @@ public sealed class StandIns : IHostedService, IDisposable
     // at the next pass.
     private void Updated(object? sender, ItemChangeEventArgs e)
     {
+        Rerate(e.Item);
         if (!e.UpdateReason.HasFlag(ItemUpdateType.ImageUpdate)
             || e.Item is not Season season || !PairedSources.IsStandIn(season) || season.Series is not { IsFileProtocol: true, Path: { Length: > 0 } seriesFolder } series)
         {
@@ -407,6 +419,34 @@ public sealed class StandIns : IHostedService, IDisposable
                 }
             });
         }
+    }
+
+    // A stand-in just saved by Jellyfin (its metadata came, with or without
+    // a rating; a full replace of its metadata emptied its custom rating):
+    // marked again for users with a parental limit, by the last pass's
+    // holders and trust; a series or a season changed, a pass soon for
+    // what is under it. Its own save comes back here and changes nothing.
+    private void Rerate(BaseItem item)
+    {
+        if (_trustNow is not { } now || !PairedSources.IsStandIn(item))
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (await RateAsync(item, now, CancellationToken.None).ConfigureAwait(false) && item is Folder)
+                {
+                    Soon();
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "MSFP: a paired server's title couldn't be shown or hidden again for users with a parental limit (the next pass does it)");
+            }
+        });
     }
 
     // The plugin's copies of the owner's season images (SeasonImages).
@@ -554,9 +594,11 @@ public sealed class StandIns : IHostedService, IDisposable
         try
         {
             List<(string Peer, IEnumerable<Title> Titles)> peers;
+            var trusted = new HashSet<string>(StringComparer.Ordinal);
             if (_host.Engine is { } engine)
             {
                 peers = await LivePeersAsync(engine, ct).ConfigureAwait(false);
+                trusted = _trust.Of(await engine.PeersAsync(ct).ConfigureAwait(false));
             }
             else if (_host.Problem.Length > 0)
             {
@@ -613,6 +655,9 @@ public sealed class StandIns : IHostedService, IDisposable
             }
 
             counts.ExtraCount = await KeepExtrasAsync(wanted, ct).ConfigureAwait(false);
+            var trust = new Trust(wanted.Holders(), trusted);
+            _trustNow = trust;
+            await KeepRatingsAsync(trust, ct).ConfigureAwait(false);
             await RemoveOldLibrariesAsync(plugin, films, series).ConfigureAwait(false);
 
             // Only once their titles are dated: a first reading's count as old.
@@ -634,6 +679,12 @@ public sealed class StandIns : IHostedService, IDisposable
 
     // A pass's clock and records of when titles were first seen.
     private sealed record Pass(FirstSeen Seen, DateTime Now);
+
+    // Each stand-in's holders by its path, and the trusted servers: whether a trusted one holds a stand-in.
+    private sealed record Trust(Dictionary<string, HashSet<string>> Holders, HashSet<string> Trusted)
+    {
+        public bool Holds(string? path) => path is not null && Holders.TryGetValue(path, out var peers) && peers.Overlaps(Trusted);
+    }
 
     // The paired servers heard from within 7 days, each with the titles read of it.
     private async Task<List<(string Peer, IEnumerable<Title> Titles)>> LivePeersAsync(MsfpEngine engine, CancellationToken ct)
@@ -1510,6 +1561,7 @@ public sealed class StandIns : IHostedService, IDisposable
                 Unread(made);
                 made.DateCreated = owner.DateCreated;
                 made.DateModified = DateTime.UtcNow;
+                Kids.Mark(made, shown: false);
 
                 // Its own: Jellyfin's lists for a user group items by it, and
                 // extras without one came as one (spike 0e's empty special features).
@@ -1533,6 +1585,49 @@ public sealed class StandIns : IHostedService, IDisposable
 
         Remove(existing.Values);
         return kept;
+    }
+
+    // Users with a parental limit (Kids): every stand-in marked hidden from
+    // them or not, by its holders' trust and its rating; series first, then
+    // seasons, then what plays, as an episode's stored score follows its
+    // series' and season's. One no longer wanted is hidden.
+    private async Task KeepRatingsAsync(Trust trust, CancellationToken ct)
+    {
+        var items = Existing([BaseItemKind.Series, BaseItemKind.Season, BaseItemKind.Movie, BaseItemKind.Episode]).Values
+            .OrderBy(i => i is Series ? 0 : i is Season ? 1 : 2).ToList();
+        items.AddRange(_library.GetItemList(new InternalItemsQuery
+        {
+            IncludeItemTypes = [BaseItemKind.Video, BaseItemKind.Audio, BaseItemKind.Trailer],
+            HasOwnerId = true,
+        }).Where(PairedSources.IsStandIn));
+
+        var saved = 0;
+        foreach (var item in items)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (await RateAsync(item, trust, ct).ConfigureAwait(false))
+            {
+                saved++;
+            }
+        }
+
+        if (saved > 0)
+        {
+            _log.LogInformation("MSFP: {Count} paired servers' titles shown or hidden again for users with a parental limit", saved);
+        }
+    }
+
+    // A stand-in marked for users with a parental limit, saved when that changed. True when saved.
+    private async Task<bool> RateAsync(BaseItem item, Trust trust, CancellationToken ct)
+    {
+        if (!Kids.Mark(item, Kids.Shown(trust.Holds(item.Path), Kids.Rated(item, _localization, _library))))
+        {
+            return false;
+        }
+
+        var parent = (BaseItem?)item.GetParent() ?? (item.OwnerId.Equals(Guid.Empty) ? null : _library.GetItemById(item.OwnerId));
+        await _library.UpdateItemAsync(item, parent!, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
+        return true;
     }
 
     // The stand-in an extra belongs to, once made: by its path, as its ID is made.
@@ -1608,6 +1703,8 @@ public sealed class StandIns : IHostedService, IDisposable
     // A new stand-in: a library item like a local one (Jellyfin gives a
     // channel's films and episodes no metadata, and counts no episodes for a
     // channel's series), what plays a shortcut with no target.
+    // Hidden from users with a parental limit until the pass's end says
+    // otherwise (Kids): it has no rating yet.
     private static void Prepare(BaseItem item, Guid parent, DateTime created)
     {
         item.ParentId = parent;
@@ -1615,6 +1712,7 @@ public sealed class StandIns : IHostedService, IDisposable
         item.DateCreated = created;
         item.DateModified = DateTime.UtcNow;
         item.Name = string.Empty;
+        Kids.Mark(item, shown: false);
     }
 
     // "Recently added" as this server first saw the title (FirstSeen).

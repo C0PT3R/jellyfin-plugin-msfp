@@ -355,6 +355,13 @@
                         <div class="msfpSectionTitle">You show on your server</div>
                         <div class="fieldDescription">Its libraries whose titles appear on yours.</div>
                         <div id="MsfpManageWants" class="msfpChoices"></div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input id="MsfpManageTrusted" type="checkbox" is="emby-checkbox" />
+                                <span>Trusted for users with a parental limit</span>
+                            </label>
+                            <div id="MsfpManageTrustedHint" class="fieldDescription checkboxFieldDescription"></div>
+                        </div>
                         <div class="msfpDirect msfpSectionTitle">What its viewers may use here</div>
                         <div id="MsfpManageLimits" class="msfpDirect"></div>
                         <div class="msfpSectionTitle">Its key</div>
@@ -810,6 +817,10 @@
                 limitsHolder.textContent = '';
                 msfpManagedLimits.nodes.forEach(function (n) { limitsHolder.appendChild(n); });
                 document.querySelector('#MsfpManageLocal').checked = !!p.local;
+                document.querySelector('#MsfpManageTrusted').checked = !!p.trusted;
+                document.querySelector('#MsfpManageTrustedHint').textContent = p.trustedByGroup ?
+                    'A group you trust pairs you with it: users with a maximum parental rating already see its titles that have a rating within their limit.' :
+                    'Off: users with a maximum parental rating see nothing it holds. On: they see its titles that have a rating within their limit; one with no rating yet stays hidden from them. Off by default.';
                 var offers = document.querySelector('#MsfpManageOffers');
                 var wants = document.querySelector('#MsfpManageWants');
                 offers.textContent = 'Reading…';
@@ -885,6 +896,8 @@
                 var steps = p.individual ? [msfpPost('Msfp/Peers/' + key + '/Offers', { libraries: picked('#MsfpManageOffers') }), msfpPost('Msfp/Peers/' + key + '/Limits', l)] : [];
                 var local = document.querySelector('#MsfpManageLocal').checked;
                 if (p.individual && local !== !!p.local) steps.push(msfpPost('Msfp/Peers/' + key + '/Local', { on: local }));
+                var trusted = document.querySelector('#MsfpManageTrusted').checked;
+                if (trusted !== !!p.trusted) steps.push(msfpPost('Msfp/Peers/' + key + '/Trusted', { on: trusted }));
                 if (msfpTheirsRead) {
                     steps.push(msfpPost('Msfp/Peers/' + key + '/Wants', { all: document.querySelector('#MsfpWantsAll').checked, libraries: picked('#MsfpManageWants') }));
                 }
@@ -1642,6 +1655,9 @@
                     });
                     if (!members.length) shows.appendChild(msfpText('No other member yet.'));
                     nodes.push(shows);
+                    var trusted = msfpChoice('checkbox', '', 'trusted', !!g.trusted, 'Trusted for users with a parental limit');
+                    trusted.style.marginTop = '1.5em';
+                    nodes.push(trusted, msfpLine("Off: users with a maximum parental rating see nothing the servers of this group hold, unless you trust one on its own. On: they see their titles that have a rating within their limit; one with no rating yet stays hidden from them. Off by default.", 'fieldDescription'));
 
                     var accept = msfpChoice('checkbox', '', 'accept', g.accept, 'Automatically accept new members');
                     accept.style.marginTop = '1.5em';
@@ -1662,6 +1678,9 @@
                             msfpPost('Msfp/Groups/' + gid + '/Shows', { hidden: hidden })];
                         if (owner && (name.querySelector('input').value.trim() !== g.name || parseInt(cap.querySelector('input').value, 10) !== g.capPerDay)) {
                             steps.push(msfpPost('Msfp/Groups/' + gid + '/Settings', { name: name.querySelector('input').value.trim(), capPerDay: parseInt(cap.querySelector('input').value, 10) || 5 }));
+                        }
+                        if (trusted.querySelector('input').checked !== !!g.trusted) {
+                            steps.push(msfpPost('Msfp/Groups/' + gid + '/Trusted', { on: trusted.querySelector('input').checked }));
                         }
                         if (accept.querySelector('input').checked !== g.accept) {
                             steps.push(msfpPost('Msfp/Groups/' + gid + '/Answer', { on: accept.querySelector('input').checked }));

@@ -602,6 +602,41 @@ internal sealed class Wanted
         return d;
     }
 
+    /// <summary>
+    /// The paired servers holding each stand-in, by its path: a film's, an
+    /// episode's and an extra's holders; a series' and a season's those of
+    /// their episodes.
+    /// </summary>
+    public Dictionary<string, HashSet<string>> Holders()
+    {
+        var all = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        void Add(string path, Playable copy)
+        {
+            if (!all.TryGetValue(path, out var peers))
+            {
+                all[path] = peers = new HashSet<string>(StringComparer.Ordinal);
+            }
+
+            peers.UnionWith(copy.Holders.Select(h => h.Peer));
+        }
+
+        foreach (var (path, copy) in ByPath)
+        {
+            Add(path, copy);
+        }
+
+        foreach (var s in Series.Values)
+        {
+            foreach (var e in s.Episodes.Values)
+            {
+                Add(s.Path, e.Copy);
+                Add(SeasonPath(s.Path, e.Season), e.Copy);
+            }
+        }
+
+        return all;
+    }
+
     /// <summary>The stand-in's path: msfp://paired/ and its key, the same whenever it comes back.</summary>
     public static string PathOf(string key) => "msfp://paired/" + key;
 

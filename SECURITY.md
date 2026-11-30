@@ -25,6 +25,9 @@ starts at its strictest:
 - **Libraries shared** with a paired server or a group: none.
 - **Local titles** (titles TMDB doesn't know) shared: off, per pairing and
   per group.
+- **Trusted for users with a parental limit** (paired servers whose titles
+  users with a maximum parental rating get): off, per pairing and per
+  group.
 - **Downloads and scans** by a paired server's viewers: 0 (none), per
   pairing and per group.
 - **Burned subtitles** for paired servers: off.
@@ -169,6 +172,22 @@ starts at its strictest:
     library's folder, and against Jellyfin's "Allow media playback" (which
     Jellyfin itself doesn't check at PlaybackInfo). A playback report is
     matched to a play by its handle for that user only.
+    - A user with a maximum parental rating gets a paired server's title
+      only when a server holding it is trusted (Settings) and the title
+      has a rating Jellyfin knows: the owner's custom rating, or its
+      official one (an episode's from its series; an extra's from its
+      title). Every other stand-in carries the custom rating `1001`, a
+      score above every rating system's highest, from the moment it's
+      made: Jellyfin's database leaves it out of that user's listings
+      (libraries, search, home rows, counts), and its own checks refuse
+      it. The hand-over checks trust and rating again whatever the stored
+      rating says, and plays such a title only from a trusted holder.
+      Jellyfin emptying that custom rating ("Replace all metadata") is
+      undone as the item is saved; a change of trust is applied by the
+      pass that follows it, 30 seconds later.
+    - Known limit: a user with no maximum rating who blocks unrated items
+      sees a stand-in with no rating of its own listed (`1001` rates it
+      for Jellyfin); it is still refused at play.
 19. A token lapses 60 seconds after it's made when nothing has read it.
     Once read it belongs to one MSFP playback, and ends with Jellyfin's
     stop, or after 3 minutes with neither a read nor a report.
