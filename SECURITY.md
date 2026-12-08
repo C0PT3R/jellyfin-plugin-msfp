@@ -215,7 +215,9 @@ starts at its strictest:
     checked facts only; a local title's name and year come from the owner
     and are never looked up elsewhere, nor shared on with anyone else; its
     image and every preview sheet are re-encoded before Jellyfin gets them.
-    The plugin's two libraries of paired servers' titles are never shared.
+    Paired servers' titles are never shared on: their stand-ins, in the
+    owner's libraries or in the plugin's own (for a kind the owner has no
+    library of), are left out of what this server offers.
 
 22. A paired server's previews are fetched only when someone plays its
     copy, and only for the copy the stand-in shows first: the copy's whole

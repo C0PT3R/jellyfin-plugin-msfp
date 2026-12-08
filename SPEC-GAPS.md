@@ -8,13 +8,16 @@ Since 2026-11-19 the plugin is a host of msfp-dotnet, the MSFP engine for
 .NET, on MSFP version 1 (msfp-spec `9aa6166`), renumbered
 [version 0](https://github.com/msfp-io/msfp-spec/tree/main/spec/v0) on 2026-11-20, and revised by proposals 16 and 17
 (copies described by their facts, the delivery named by the viewer's
-server) from 0.11.0: the protocol is the engine's, and gaps in it are
+server) from 0.11.0, and by proposal 19 from 0.12.0 (MSFP Media, the
+language MSFP carries: what was playback, media and music is now MSFP
+Media's playing, fetching and music; the sections cited below are the
+parts' as they stood before it): the protocol is the engine's, and gaps in it are
 msfp-dotnet's and msfp-go's to raise. What is left here is what a host
 inside a media server meets: the first section. The second is the plugin's
 own protocol code on version 0, before the engine, kept as history: every
 entry there is closed.
 
-## Version 1: a host inside Jellyfin
+## Version 0: a host inside Jellyfin
 
 ### playback 2.3 and 2.6: what a track's position counts
 

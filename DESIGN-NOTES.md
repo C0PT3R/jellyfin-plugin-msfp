@@ -397,7 +397,8 @@ then live with the build:
   master); an `msfp://` stand-in has none, so scans, refreshes and every
   scheduled task leave it in the owner's library.
 - **Where they go.** A film or a series nobody here holds goes into the
-  library the owner chose for its kind (the first by default); an episode
+  library the owner chose for its kind (by default the first Jellyfin has
+  made, passing over one whose folders are all empty); an episode
   of a series the owner holds into that series, under the owner's season
   of its number when it has a folder or holds one of the owner's
   episodes, else under a season of the plugin's with no file.

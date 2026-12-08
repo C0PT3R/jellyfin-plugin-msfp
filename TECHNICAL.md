@@ -23,7 +23,7 @@ assumed.
 since 0.11.0; a server on the draft before it, this plugin 0.10 and
 earlier, can't be read until it updates, and its pairing is kept), and
 since 0.12.0 on MSFP Media version 0 as MSFP carries
-it (proposal 19, msfp-dotnet 0.10.0-preview; servers on 0.11.x stay
+it (proposal 19; msfp-dotnet 0.11.0-preview in 0.12.0; servers on 0.11.x stay
 paired but don't understand this one on every point).
 Built: pairing from the plugin's page (make a code, use one, accept,
 check, end, confirm a peer's new key), groups, this server's key changes

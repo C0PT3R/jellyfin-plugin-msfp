@@ -24,7 +24,7 @@ See the [MSFP specification](https://github.com/msfp-io/msfp-spec).
 
 Your friends' libraries become part of your Jellyfin experience.
 
-- **Browse their collections:** Films and series appear in two additional libraries, complete with posters, descriptions and metadata.
+- **Browse their collections:** Their films and series appear among your own, in your films and series libraries, complete with posters, descriptions and metadata.
 - **Use your usual apps:** Everything works through your existing Jellyfin clients. No additional accounts or applications.
 - **A proper playback experience:** Their titles play like your own files: subtitles (including image-based ones), seek-bar previews, intro and credits markers, audio track selection, special features and trailers. Theme songs and videos too, if you switch them on.
 - **Smart source selection:** When multiple friends have the same title, the best available source is tried first, with fallback to another server when one is busy.
@@ -113,7 +113,7 @@ Once paired, click **Manage…** on the other server's entry to configure sharin
 - **Trusted for users with a parental limit:** Off by default: users with a maximum parental rating see nothing this server holds. On, they see its titles that have a rating within their limit; a title with no rating yet stays hidden from them. A group's **Settings…** has the same switch for all the servers it pairs you with.
 - **What its viewers may use here:** Configure simultaneous streams, transcoding sessions and bitrate limits. The defaults are 2 streams, 1 transcode and no bitrate cap. Downloads and scans are off (0) unless you allow some.
 
-Your friend's titles should now appear among your own: their films in your films library, their series in your series library, and their episodes of a series you have in that series. If you have several films or series libraries, choose which one receives them under **Their titles on your server** (the first one by default). Your users see them as they see that library: no permission to change.
+Your friend's titles should now appear among your own: their films in your films library, their series in your series library, and their episodes of a series you have in that series. If you have several films or series libraries, choose which one receives them under **Their titles on your server** (by default the first one Jellyfin has made: a library whose folders are all empty is passed over). Your users see them as they see that library: no permission to change.
 
 **What each server provides** is listed there too, for you alone: on your users' screens, their titles look like your own.
 
