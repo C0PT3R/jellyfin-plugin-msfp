@@ -428,24 +428,7 @@ internal sealed class Wanted
         }
 
         w.AddExtras(extras, seriesOf, themes);
-        foreach (var f in w.Films.Values)
-        {
-            w.ByPath[f.Path] = f.Copy;
-        }
-
-        foreach (var x in w.Extras.Values)
-        {
-            w.ByPath[x.Path] = x.Copy;
-        }
-
-        foreach (var s in w.Series.Values)
-        {
-            foreach (var (path, e) in s.Episodes)
-            {
-                w.ByPath[path] = e.Copy;
-            }
-        }
-
+        w.Index();
         return w;
     }
 
@@ -636,6 +619,176 @@ internal sealed class Wanted
 
         return all;
     }
+
+    /// <summary>
+    /// The films and series at these paths (a series with its episodes),
+    /// with the extras of what is kept; the same objects, nothing copied.
+    /// </summary>
+    public Wanted Subset(IReadOnlySet<string> paths)
+    {
+        var w = new Wanted();
+        foreach (var (path, f) in Films)
+        {
+            if (paths.Contains(path))
+            {
+                w.Films[path] = f;
+            }
+        }
+
+        foreach (var (path, s) in Series)
+        {
+            if (paths.Contains(path))
+            {
+                w.Series[path] = s;
+            }
+        }
+
+        foreach (var (path, x) in Extras)
+        {
+            if (w.Owns(x.Owner))
+            {
+                w.Extras[path] = x;
+            }
+        }
+
+        w.Index();
+        return w;
+    }
+
+    /// <summary>
+    /// The same stand-ins, those at the <paramref name="qualify"/> paths
+    /// (films and series, a series' seasons, episodes and extras with it)
+    /// at their path in destination library <paramref name="destination"/>
+    /// (<see cref="InPath"/>): a title shown in several libraries is one
+    /// stand-in in each, the first at its plain path.
+    /// </summary>
+    public Wanted Rebased(IReadOnlySet<string> qualify, string destination)
+    {
+        string Map(string path, string owner) => qualify.Contains(owner) ? InPath(destination, path) : path;
+        Playable Copy(Playable p, string path)
+        {
+            var c = new Playable { Path = path };
+            c.Holders.AddRange(p.Holders);
+            return c;
+        }
+
+        var w = new Wanted();
+        foreach (var (path, f) in Films)
+        {
+            var to = Map(path, path);
+            w.Films[to] = to == path ? f : new WantedFilm { Path = to, Tmdb = f.Tmdb, Local = f.Local, Copy = Copy(f.Copy, to) };
+        }
+
+        foreach (var (path, s) in Series)
+        {
+            var to = Map(path, path);
+            if (to == path)
+            {
+                w.Series[path] = s;
+                continue;
+            }
+
+            var r = new WantedSeries { Path = to, Tmdb = s.Tmdb, Tvdb = s.Tvdb, Local = s.Local };
+            foreach (var (k, v) in s.Ids)
+            {
+                r.Ids[k] = v;
+            }
+
+            foreach (var (ep, e) in s.Episodes)
+            {
+                var et = InPath(destination, ep);
+                var re = new WantedEpisode { Season = e.Season, Episode = e.Episode, EpisodeId = e.EpisodeId, Copy = Copy(e.Copy, et) };
+                foreach (var (k, v) in e.Ids)
+                {
+                    re.Ids[k] = v;
+                }
+
+                r.Episodes[et] = re;
+            }
+
+            w.Series[to] = r;
+        }
+
+        foreach (var (path, x) in Extras)
+        {
+            // Its owner a film, a series or a season (under its series' path).
+            var owner = qualify.FirstOrDefault(q => x.Owner == q || x.Owner.StartsWith(q + "/", StringComparison.Ordinal));
+            if (owner is null)
+            {
+                w.Extras[path] = x;
+                continue;
+            }
+
+            var to = InPath(destination, path);
+            w.Extras[to] = new WantedExtra { Path = to, Owner = InPath(destination, x.Owner), Type = x.Type, Number = x.Number, Copy = Copy(x.Copy, to) };
+        }
+
+        w.Index();
+        return w;
+    }
+
+    /// <summary>Several destinations' stand-ins as one, for what looks a stand-in up by its path (their paths never overlap).</summary>
+    public static Wanted Merge(IEnumerable<Wanted> parts)
+    {
+        var w = new Wanted();
+        foreach (var p in parts)
+        {
+            foreach (var (k, v) in p.Films)
+            {
+                w.Films.TryAdd(k, v);
+            }
+
+            foreach (var (k, v) in p.Series)
+            {
+                w.Series.TryAdd(k, v);
+            }
+
+            foreach (var (k, v) in p.Extras)
+            {
+                w.Extras.TryAdd(k, v);
+            }
+        }
+
+        w.Index();
+        return w;
+    }
+
+    // Whether a film, series or season of these is an extra's owner.
+    private bool Owns(string owner) =>
+        Films.ContainsKey(owner) || Series.ContainsKey(owner)
+        || Series.Values.Any(s => owner.StartsWith(s.Path + "/s", StringComparison.Ordinal) && owner.IndexOf('/', s.Path.Length + 1) < 0);
+
+    // Every film, episode and extra by its path.
+    private void Index()
+    {
+        ByPath.Clear();
+        foreach (var f in Films.Values)
+        {
+            ByPath[f.Path] = f.Copy;
+        }
+
+        foreach (var x in Extras.Values)
+        {
+            ByPath[x.Path] = x.Copy;
+        }
+
+        foreach (var s in Series.Values)
+        {
+            foreach (var (path, e) in s.Episodes)
+            {
+                ByPath[path] = e.Copy;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A stand-in's path in a destination library other than the first it
+    /// goes into: msfp://paired/@ and the library's ID before its key. The
+    /// first keeps the plain path, so a title's users' data stays where it
+    /// was before destinations were chosen.
+    /// </summary>
+    public static string InPath(string destination, string path) =>
+        PathOf("@" + destination + "/" + path[PathOf(string.Empty).Length..]);
 
     /// <summary>The stand-in's path: msfp://paired/ and its key, the same whenever it comes back.</summary>
     public static string PathOf(string key) => "msfp://paired/" + key;

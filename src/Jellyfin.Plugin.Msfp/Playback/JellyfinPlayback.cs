@@ -392,6 +392,27 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
         }
     }
 
+    /// <summary>
+    /// Ends every playback here: the engine that started them is closed
+    /// (a new address or name, Jellyfin stopping), and a new one doesn't
+    /// know them. Their dashboard sessions, transcode places and
+    /// deliveries go with them.
+    /// </summary>
+    internal async Task EndAllAsync()
+    {
+        foreach (var handle in _live.Keys.ToList())
+        {
+            try
+            {
+                await StopAsync(handle, EndReason.Stopped, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                _log.LogWarning(e, "MSFP: a playback here couldn't be ended with its engine");
+            }
+        }
+    }
+
     // A delivery its watchdog stopped: its MSFP playback ends too.
     private void OnDeliveryEnded(string id)
     {

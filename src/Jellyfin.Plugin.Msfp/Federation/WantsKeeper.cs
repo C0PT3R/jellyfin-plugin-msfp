@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
@@ -13,64 +11,33 @@ using Msfp;
 namespace Jellyfin.Plugin.Msfp.Federation;
 
 /// <summary>
-/// Which of a peer's libraries this server reads, beyond what the engine
-/// keeps: by default every library the peer offers, those it offers later
-/// too; or only those the operator picked. For a peer that reads all, the
-/// libraries it offers are asked once paired (every minute while it offers
-/// none), and again every 30 minutes,
-/// and the engine is told to read them all. The operator's picks are kept
-/// in the plugin's data folder (wants.json: the peers that read only some).
+/// Reads every library a peer offers (where its titles go is the operator's
+/// choice of a destination for each, Destinations): the libraries it offers
+/// are asked once paired (every minute while it offers none), and again
+/// every 30 minutes, and the engine is told to read them all. Reading a
+/// library not shown costs its titles' list only, and tells the page what
+/// it holds.
 /// </summary>
 public sealed class WantsKeeper : BackgroundService
 {
     private static readonly TimeSpan Every = TimeSpan.FromMinutes(30);
 
     private readonly EngineHost _host;
+    private readonly Viewing.Destinations _destinations;
     private readonly ILogger<WantsKeeper> _log;
-    private readonly object _lock = new();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _applied = new(StringComparer.Ordinal);
-    private HashSet<string>? _some;
 
-    public WantsKeeper(EngineHost host, ILogger<WantsKeeper> log)
+    public WantsKeeper(EngineHost host, Viewing.Destinations destinations, ILogger<WantsKeeper> log)
     {
         _host = host;
+        _destinations = destinations;
         _log = log;
     }
 
-    private static string? FilePath => Plugin.Instance is { } p ? Path.Combine(p.DataFolderPath, "wants.json") : null;
-
-    /// <summary>Whether this server reads every library the peer offers.</summary>
-    public bool WantsAll(string peer)
-    {
-        lock (_lock)
-        {
-            return !Some().Contains(peer);
-        }
-    }
-
-    /// <summary>Notes the operator's choice for a peer: all, or only those picked.</summary>
-    public void Set(string peer, bool all)
-    {
-        lock (_lock)
-        {
-            var some = Some();
-            if (all ? some.Remove(peer) : some.Add(peer))
-            {
-                Save(some);
-            }
-        }
-
-        _applied[peer] = DateTimeOffset.UtcNow;
-    }
-
     /// <summary>Forgets a peer whose pairing ended.</summary>
-    public void Forget(string peer)
-    {
-        Set(peer, true);
-        _applied.TryRemove(peer, out _);
-    }
+    public void Forget(string peer) => _applied.TryRemove(peer, out _);
 
-    /// <summary>Applies "all" for a peer now, in the background (it was just paired).</summary>
+    /// <summary>Reads every library a peer offers now, in the background (it was just paired).</summary>
     public void Apply(string peer)
     {
         _applied.TryRemove(peer, out _);
@@ -106,7 +73,9 @@ public sealed class WantsKeeper : BackgroundService
 
     private async Task ApplyAsync(string peer, CancellationToken ct)
     {
-        if (_host.Engine is not { } engine || !WantsAll(peer))
+        // Before the update has made what was read each library's
+        // destination (StandIns' first pass), what was read stays.
+        if (_host.Engine is not { } engine || !_destinations.Known)
         {
             return;
         }
@@ -134,37 +103,5 @@ public sealed class WantsKeeper : BackgroundService
         {
             _log.LogInformation("MSFP: the libraries {Peer} offers couldn't be read: {Code}", peer, e.Code);
         }
-    }
-
-    private HashSet<string> Some()
-    {
-        if (_some is null)
-        {
-            _some = new HashSet<string>(StringComparer.Ordinal);
-            if (FilePath is { } path && File.Exists(path))
-            {
-                try
-                {
-                    _some.UnionWith(JsonSerializer.Deserialize<List<string>>(File.ReadAllBytes(path)) ?? []);
-                }
-                catch (JsonException e)
-                {
-                    _log.LogWarning(e, "MSFP: wants.json couldn't be read; every peer's libraries are read");
-                }
-            }
-        }
-
-        return _some;
-    }
-
-    private static void Save(HashSet<string> some)
-    {
-        if (FilePath is not { } path)
-        {
-            return;
-        }
-
-        File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(some.Order(StringComparer.Ordinal).ToList()));
-        File.Move(path + ".tmp", path, overwrite: true);
     }
 }

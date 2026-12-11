@@ -24,6 +24,19 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     /// <summary>The plugin as Jellyfin loaded it.</summary>
     public static Plugin? Instance { get; private set; }
 
+    /// <summary>
+    /// Raised when the owner uninstalls the plugin: it keeps running until
+    /// Jellyfin restarts, the time to take its titles out of the libraries.
+    /// </summary>
+    public static event Action? Uninstalling;
+
+    /// <inheritdoc />
+    public override void OnUninstalling()
+    {
+        Uninstalling?.Invoke();
+        base.OnUninstalling();
+    }
+
     /// <inheritdoc />
     public override string Name => "MSFP Federation";
 

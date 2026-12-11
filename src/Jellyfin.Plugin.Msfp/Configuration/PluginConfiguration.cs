@@ -61,15 +61,26 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool PeersThemes { get; set; }
 
     /// <summary>
-    /// The library (its Jellyfin item ID) paired servers' films go into.
-    /// Empty, or a library that's gone: the first films library.
+    /// Whether a title that several of the paired servers' libraries hold,
+    /// going into different libraries here, is shown only once (in the first
+    /// of them, the operator's own before the plugin's), and a title this
+    /// server holds in any library not added; else shown in each library it
+    /// goes into, a title being not added only where that library holds it.
+    /// On by default, as before destinations were chosen per library.
+    /// </summary>
+    public bool PeersTitlesOnce { get; set; } = true;
+
+    /// <summary>
+    /// Before 0.13: the library (its Jellyfin item ID) all paired servers'
+    /// films went into (empty: the first films library). Read once by the
+    /// update, which makes it each library's destination; unused after.
     /// </summary>
     public string PeersFilmsLibrary { get; set; } = string.Empty;
 
     /// <summary>
-    /// The library (its Jellyfin item ID) paired servers' series go into,
-    /// those of a series of yours aside (their episodes go into yours).
-    /// Empty, or a library that's gone: the first series library.
+    /// Before 0.13: the library all paired servers' series went into (empty:
+    /// the first series library). Read once by the update, as
+    /// <see cref="PeersFilmsLibrary"/>.
     /// </summary>
     public string PeersSeriesLibrary { get; set; } = string.Empty;
 

@@ -97,14 +97,22 @@ try:
     st, page = call("GET", "/web/ConfigurationPage?name=MSFP%20Federation")
     expect(st == 200 and "MsfpPaired" in page, "its configuration page is served")
 
-    # The keeper's first pass runs 2 minutes after the start: it makes
-    # the two libraries.
-    for _ in range(40):
-        names = [f["Name"] for f in call("GET", "/Library/VirtualFolders")[1]]
-        if "Films from paired servers" in names and "Series from paired servers" in names:
-            break
-        time.sleep(5)
-    expect("Films from paired servers" in names and "Series from paired servers" in names, "its two libraries are made")
+    # Since 0.13 the plugin makes a library only when the operator asks
+    # (a paired server's library's destination): none by itself, even
+    # after the keeper's first pass (2 minutes after the start).
+    st, dest = call("GET", "/Msfp/Paired/Destinations")
+    expect(st == 200 and isinstance(dest, dict) and dest.get("once") is True, "the libraries titles can go into answer (shown once by default)")
+    time.sleep(130)
+    names = [f["Name"] for f in call("GET", "/Library/VirtualFolders")[1]]
+    expect(not any(n.endswith("from paired servers") for n in names), "it makes no library by itself")
+    st, made = call("POST", "/Msfp/Paired/Destinations/New", {"name": "Anime (check)", "kind": "films"})
+    expect(st == 200 and isinstance(made, dict) and made.get("ours"), "it makes a library asked for, at once")
+    st, again = call("POST", "/Msfp/Paired/Destinations/New", {"name": "Anime (check)", "kind": "films"})
+    expect(st == 400, "a second library of that name is refused")
+    folders = call("GET", "/Library/VirtualFolders")[1]
+    expect(any(f["Name"] == "Anime (check)" and f.get("CollectionType") == "movies" for f in folders), "the library made is a films library")
+    st, dest = call("GET", "/Msfp/Paired/Destinations")
+    expect(any(l["name"] == "Anime (check)" and l["ours"] for l in dest.get("films", [])), "it is offered as a destination for films")
     # No channel since 0.11.0: its titles are library items.
     st, features = call("GET", "/Channels/Features")
     expect(st == 200 and not any(f["Name"] == "Paired servers" for f in features), "it registers no channel")

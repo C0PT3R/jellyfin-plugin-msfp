@@ -302,8 +302,8 @@ Jellyfin's (SECURITY.md rule 3).
 
 The engine's records are in the plugin's data folder, `msfp/` (JSON
 files, readable by their owner only, the keys sealed with
-`msfp/sealing.key`), with `wants.json` beside it (the peers this server
-reads only some libraries of).
+`msfp/sealing.key`), with `destinations.json` beside it (where each
+paired server's libraries go, below).
 
 ## Playing
 
@@ -400,11 +400,32 @@ A stand-in for each film and episode read of a paired server, with the
 extras of the title it belongs to, among the owner's own titles
 (DESIGN-NOTES, "Step 4"):
 
-- **A film or a series nobody here holds** goes into the library the
-  owner chose for its kind on the plugin's page (stored as its Jellyfin
-  item ID, the first one's too once picked; never picked, or a library
-  that's gone: the first films or series library by name, then ID, never
-  Jellyfin's order), at its first folder.
+- **Every library a paired server offers is read** (its titles' list:
+  the engine is told to want them all), so that the page can say what
+  each holds; where its titles go is the owner's choice, per library and
+  kind (films, series), stored in `destinations.json` by (peer, library):
+  a library's Jellyfin item ID, `""` for not shown, or nothing yet: the
+  library waits for the owner's choice and nothing of it is placed (the
+  page marks it, and the peer's or group's row). A library offered is
+  one of Jellyfin's movies or tvshows libraries with a folder, or one of
+  the plugin's (`paired/<id>/` in its data folder, made at once on the
+  page's request, `POST /Msfp/Paired/Destinations/New`; each holds only
+  a README). Those offered are `GET /Msfp/Paired/Destinations`, with the
+  setting below and the users without access to all libraries; a peer's
+  libraries with their counts and choices `GET /Msfp/Peers/{id}/Destinations`;
+  the choices are saved with `POST /Msfp/Destinations`, which keeps the
+  titles in step at once. A title of a library not shown, or waiting,
+  isn't offered for a copy either.
+- **A title in several libraries** (of one paired server or several),
+  with the setting "only once" (`PeersTitlesOnce`, the default, `POST
+  /Msfp/Paired/Once`), is placed once, in the first of its destinations:
+  the owner's libraries before the plugin's, then by name, then ID; and
+  not at all when the owner holds it in any library. With "in each
+  library", it is placed in each, skipping only a library that holds it
+  already; its stand-in in the first keeps the path `msfp://paired/<key>`
+  (and so its users' data), the others are `msfp://paired/@<library>/<key>`.
+- **A film or a series nobody here holds** goes into its destination, at
+  its first folder.
 - **An episode of a series the owner holds** (by TMDB, then TheTVDB ID;
   of two such series, the one with most of the owner's episodes) goes
   into that series: under the owner's season of its number when that
@@ -433,13 +454,16 @@ extras of the title it belongs to, among the owner's own titles
   (`msfp-released`, so that Jellyfin doesn't put them back in it by
   number), and just before any stand-in folder is deleted the plugin asks
   again what is under it: one of the owner's files there keeps it.
-- **Only a server with no library of a kind** gets one of the plugin's:
-  "Films from paired servers" or "Series from paired servers" (named in
-  the server's language; a name changed by the owner stays), over a
-  folder in its data folder that holds only a README (0.11 and earlier
-  made both for every server).
-  Once the owner has a library of that kind, its titles move there and it
-  is removed. This is also the update from 0.11: at the first pass, every
+- **The update from 0.12** (no `destinations.json` yet): each library
+  read before goes on into the library its kind went into (the one
+  chosen on the page, else the first ready of that kind, else the
+  plugin's own; none ready: it waits), one not read is not shown, and
+  one never listed waits. `wants.json` and `paired/libraries.json` are
+  then deleted, a group's hidden libraries cleared, and every library
+  read. The stand-ins keep their paths, so nothing moves. The plugin's
+  own libraries stay until their owner removes them, or the plugin is
+  uninstalled (then each with nothing else under it goes).
+- **The update from 0.11**, done by 0.12 and kept: at the first pass, every
   stand-in of the two libraries moves into the owner's (the same item:
   its ID, users' data, sources, previews, extras), a stand-in series of a
   show the owner holds is emptied into theirs and removed (its seasons
@@ -538,8 +562,8 @@ from the owner's series as well as the stand-ins', so a show two paired
 servers key differently stays one, also once its stand-in series is
 gone.
 Federation off removes the stand-ins; the plugin's own libraries, where
-there are any, stay. One of them its owner removes isn't made again until
-the page's "Make the libraries again".
+there are any, stay. One of them its owner removes isn't made again: the
+titles that went into it wait for another choice.
 
 Kept in step 30 seconds after a reading of a peer's catalog, the end of a
 pairing, or a change to this server's films and series settles, and every
@@ -550,10 +574,7 @@ identification skip them by their path.
 The page lists, for the owner alone, what each paired server provides:
 its films and series placed by the last pass, a series with how many of
 its episodes that server holds and whether they went into the owner's
-series (`GET /Msfp/Paired/Titles`, administrators only). The libraries
-offered for each kind are `GET /Msfp/Paired/Libraries`; the choice is
-saved with `POST /Msfp/Paired/Libraries`, which keeps the titles in step
-at once.
+series (`GET /Msfp/Paired/Titles`, administrators only).
 
 Playing one is decided at PlaybackInfo, because after it Jellyfin has
 handed the client its source. An MVC filter on that request

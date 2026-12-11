@@ -163,13 +163,21 @@ internal sealed class Identities
         Changed?.Invoke(this, chosen ? new IdentitiesChangedEventArgs(true) : IdentitiesChangedEventArgs.Matched);
     }
 
-    /// <summary>Forgets the items no longer in the libraries.</summary>
-    public void KeepOnly(IReadOnlySet<string> items)
+    /// <summary>
+    /// Forgets the items not in <paramref name="items"/> (the offered
+    /// libraries'), except the owner's choices for items that
+    /// <paramref name="stillThere"/> says Jellyfin still has: a library no
+    /// longer offered, or offered again, keeps them (2026-12-11 review).
+    /// </summary>
+    public void KeepOnly(IReadOnlySet<string> items, Func<string, bool>? stillThere = null)
     {
         bool removed;
         lock (_lock)
         {
-            var gone = All().Keys.Where(k => !items.Contains(k)).ToList();
+            var gone = All()
+                .Where(p => !items.Contains(p.Key) && !(p.Value.Chosen.Length > 0 && stillThere?.Invoke(p.Key) == true))
+                .Select(p => p.Key)
+                .ToList();
             gone.ForEach(k => All().Remove(k));
             removed = gone.Count > 0;
             if (removed)

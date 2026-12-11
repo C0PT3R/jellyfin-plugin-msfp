@@ -100,10 +100,20 @@
                     #MsfpConfigPage .msfpLimitsHead { font-weight: 600; opacity: 0.85; margin: 0.8em 0 0.2em; }
                     #MsfpConfigPage .msfpLimitsHead + .fieldDescription { margin: 0 0 0.6em; }
                     #MsfpConfigPage .msfpLocal { margin: 0.8em 0 0; }
+                    /* A paired server's libraries, one drop-down per kind each holds. */
+                    #MsfpConfigPage .msfpDestRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 0.5em 1.5em; align-items: start; padding: 0.8em 0; border-top: 1px solid rgba(128, 128, 128, 0.25); }
+                    #MsfpConfigPage .msfpDestRow .msfpBadge { margin-top: 0.4em; }
+                    #MsfpConfigPage .msfpDestKinds { display: flex; flex-direction: column; gap: 0.5em; }
+                    #MsfpConfigPage .msfpDestKind { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); align-items: center; gap: 0.5em; }
+                    #MsfpConfigPage .msfpDestKind select { width: 100%; }
+                    #MsfpConfigPage .msfpWaitLine { color: #ffcf70; }
+                    #MsfpConfigPage fieldset.msfpOnce { border: 1px solid rgba(128, 128, 128, 0.3); border-radius: 0.4em; padding: 0.6em 1em 0.8em; margin: 0 0 1em; }
+                    #MsfpConfigPage fieldset.msfpOnce legend { font-weight: 600; padding: 0 0.4em; }
                     @media (max-width: 50em) {
                         #MsfpConfigPage .msfpItem, #MsfpConfigPage .msfpItem.msfpFour { grid-template-columns: 1fr; }
                         #MsfpConfigPage .msfpCellActions { justify-content: flex-start; }
                         #MsfpConfigPage .msfpLimits { grid-template-columns: 1fr; }
+                        #MsfpConfigPage .msfpDestRow { grid-template-columns: 1fr; }
                     }
                 </style>
                 <h2 class="sectionTitle">MSFP Federation</h2>
@@ -133,20 +143,14 @@
                     </div>
                     <div class="msfpHeading"><h3>Their titles on your server</h3></div>
                     <div class="fieldDescription" id="MsfpPaired"></div>
-                    <div class="inputContainer" id="MsfpFilmsLibraryBlock" hidden>
-                        <label class="inputLabel inputLabelUnfocused" for="MsfpFilmsLibrary">Their films go into</label>
-                        <select is="emby-select" id="MsfpFilmsLibrary" class="emby-select-withcolor emby-select"></select>
-                        <div class="fieldDescription">One of your films libraries: they sit there among your own films.</div>
-                    </div>
-                    <div class="inputContainer" id="MsfpSeriesLibraryBlock" hidden>
-                        <label class="inputLabel inputLabelUnfocused" for="MsfpSeriesLibrary">Their series go into</label>
-                        <select is="emby-select" id="MsfpSeriesLibrary" class="emby-select-withcolor emby-select"></select>
-                        <div class="fieldDescription">One of your series libraries. Episodes of a series you have go into yours, whatever this says.</div>
-                    </div>
-                    <div class="fieldDescription">Your users see them as they see that library, or your series: who has access to it sees them, within their parental controls.</div>
-                    <div class="msfpActions">
-                        <button is="emby-button" type="button" id="MsfpPairedAgain" class="raised emby-button" style="display:none"><span>Make the libraries again</span></button>
-                    </div>
+                    <div class="fieldDescription" style="margin-bottom:1em">Each server's libraries go where you choose, in the server's window (Manage…) or a group's settings. Your users see their titles as they see the library they go into: who has access to it sees them, within their parental controls.</div>
+                    <fieldset class="msfpOnce">
+                        <legend>A title that sits in several of their libraries</legend>
+                        <label class="radio-label-block"><input type="radio" is="emby-radio" name="MsfpOnce" value="each" /><span>Show it in each library it goes into</span></label>
+                        <div class="fieldDescription">A user who sees two of those libraries finds it twice, each with its own watched state.</div>
+                        <label class="radio-label-block"><input type="radio" is="emby-radio" name="MsfpOnce" value="once" /><span>Show it only once</span></label>
+                        <div class="fieldDescription">In the first library it goes into, yours before the plugin's. Titles you already have in any of your libraries aren't added either.</div>
+                    </fieldset>
                     <details class="msfpFold" id="MsfpFromBlock" hidden>
                         <summary>What each server provides</summary>
                         <div class="fieldDescription">Only you see this: on your users' screens their titles look like your own.</div>
@@ -353,7 +357,7 @@
                             <div class="fieldDescription checkboxFieldDescription">In the libraries ticked above. Such a title goes with its name, year and image as this server has them. Off by default.</div>
                         </div>
                         <div class="msfpSectionTitle">You show on your server</div>
-                        <div class="fieldDescription">Its libraries whose titles appear on yours.</div>
+                        <div class="fieldDescription">Each of its libraries, with where its titles go.</div>
                         <div id="MsfpManageWants" class="msfpChoices"></div>
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label>
@@ -376,6 +380,24 @@
                         <span class="msfpFootSpacer"></span>
                         <button is="emby-button" type="button" id="MsfpManageCancel" class="raised emby-button"><span>Cancel</span></button>
                         <button is="emby-button" type="button" id="MsfpManageSave" class="raised button-submit emby-button"><span>Save</span></button>
+                    </div>
+                </dialog>
+                <dialog id="MsfpNewLibraryDialog" class="msfpDialog">
+                    <div class="msfpDialogHead">
+                        <h3>A new library</h3>
+                        <div id="MsfpNewLibraryFor" class="fieldDescription"></div>
+                    </div>
+                    <div class="msfpDialogBody">
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="MsfpNewLibraryName">Name</label>
+                            <input type="text" is="emby-input" id="MsfpNewLibraryName" maxlength="120" />
+                        </div>
+                        <div id="MsfpNewLibraryUsers" class="fieldDescription"></div>
+                        <div id="MsfpNewLibraryProblem" class="msfpProblem"></div>
+                    </div>
+                    <div class="msfpDialogFoot">
+                        <button is="emby-button" type="button" id="MsfpNewLibraryCancel" class="raised emby-button"><span>Cancel</span></button>
+                        <button is="emby-button" type="button" id="MsfpNewLibraryMake" class="raised button-submit emby-button"><span>OK</span></button>
                     </div>
                 </dialog>
             </div>
@@ -622,7 +644,12 @@
                         if (failed) state.push(msfpTag('Titles not read', 'Warn'));
                         var detail = [msfpEl('div', null, (p.asks || p.asked || p.keepChoice ? '' : msfpShareText(p)) || st[2])];
                         if (failed) detail.push(msfpEl('div', 'msfpSub', failed));
-                        if (p.wantsGone) detail.push(msfpEl('div', 'msfpSub', msfpPlural(p.wantsGone, 'library', 'libraries') + ' you show is no longer offered'));
+                        if (p.wantsGone) detail.push(msfpEl('div', 'msfpSub', msfpPlural(p.wantsGone, 'library', 'libraries') + ' no longer offered'));
+                        var waits = p.state === 'paired' ? msfpLibraryWaits[p.id] || [] : [];
+                        if (waits.length) {
+                            state.push(msfpTag('Library waiting', 'Warn'));
+                            detail.push(msfpWaitingLine(waits));
+                        }
                         if (msfpGroupsText(p)) detail.push(msfpEl('div', 'msfpSub', msfpGroupsText(p)));
                         var buttons = [];
                         if (p.state === 'ours') {
@@ -717,53 +744,173 @@
                 }, function () { msfpCodes = []; document.querySelector('#MsfpCodesBlock').hidden = true; });
             }
 
+            // The tab's counts and the libraries waiting for a choice; a
+            // promise, the servers' and groups' rows waiting on it.
             function msfpPaired() {
-                msfpPairedLibraries();
                 msfpPairedFrom();
-                ApiClient.getJSON(ApiClient.getUrl('Msfp/Paired')).then(function (r) {
+                ApiClient.getJSON(ApiClient.getUrl('Msfp/Paired/Destinations')).then(function (r) {
+                    document.querySelectorAll('#MsfpConfigPage input[name=MsfpOnce]').forEach(function (b) { b.checked = b.value === (r.once ? 'once' : 'each'); });
+                });
+                return ApiClient.getJSON(ApiClient.getUrl('Msfp/Paired')).then(function (r) {
+                    msfpLibraryWaits = r.Waiting || {};
                     var parts = [];
-                    if (r.Films === 'ready') parts.push(msfpPlural(r.FilmCount, 'film') + ' in "' + (r.FilmsName || 'Films from paired servers') + '"');
-                    if (r.Series === 'ready') parts.push(msfpPlural(r.SeriesCount, 'series', 'series') + ' (' + msfpPlural(r.EpisodeCount, 'episode') + ') in "' + (r.SeriesName || 'Series from paired servers') + '"' + (r.SeriesOurs ? '' : ' and your own series'));
-                    var removed = r.Films === 'removed' || r.Series === 'removed';
-                    var making = r.Films === 'making' || r.Series === 'making';
-                    document.querySelector('#MsfpPaired').textContent = parts.length ? parts.join(', ') + '.' :
-                        removed ? 'Their libraries on your server were removed.' : making ? 'Their titles show after the first scan of the library they go into.' : 'Nothing yet: their titles show once you show some of their libraries.';
-                    document.querySelector('#MsfpPairedAgain').style.display = removed ? '' : 'none';
+                    if (r.FilmCount) parts.push(msfpPlural(r.FilmCount, 'film'));
+                    if (r.SeriesCount) parts.push(msfpPlural(r.SeriesCount, 'series', 'series') + ' (' + msfpPlural(r.EpisodeCount, 'episode') + ')');
+                    document.querySelector('#MsfpPaired').textContent = parts.length ? parts.join(' and ') + ' from paired servers.' :
+                        'Nothing yet: their titles show once you choose where their libraries go.';
                 }, function () { document.querySelector('#MsfpPaired').textContent = "Their titles on your server couldn't be read."; });
             }
-            // The library each kind goes into: one of yours (the first by
-            // name until you choose one); none to choose when you have no
-            // library of that kind (the plugin's own is used). A library
-            // picked is saved by its ID, the first one too, so that a
-            // library added later never takes the titles; a kind never
-            // picked stays "the first".
-            function msfpPairedLibraries() {
-                ApiClient.getJSON(ApiClient.getUrl('Msfp/Paired/Libraries')).then(function (r) {
-                    [['Films', r.films], ['Series', r.series]].forEach(function (k) {
-                        var select = document.querySelector('#Msfp' + k[0] + 'Library');
-                        var chosen = k[1].libraries.some(function (x) { return x.id === k[1].chosen; }) ? k[1].chosen : '';
-                        select.innerHTML = '';
-                        select.dataset.chosen = chosen;
-                        k[1].libraries.forEach(function (l, i) {
-                            var o = document.createElement('option');
-                            o.value = l.id;
-                            o.textContent = l.name + (i === 0 && chosen === '' ? ' (the first)' : '');
-                            o.selected = chosen === '' ? i === 0 : l.id === chosen;
-                            select.appendChild(o);
-                        });
-                        document.querySelector('#Msfp' + k[0] + 'LibraryBlock').hidden = k[1].libraries.length < 2;
+            // Saved at once; the titles follow at once.
+            document.querySelectorAll('#MsfpConfigPage input[name=MsfpOnce]').forEach(function (b) {
+                b.addEventListener('change', function () {
+                    if (!b.checked) return;
+                    msfpPost('Msfp/Paired/Once', { on: b.value === 'once' }).then(function () {
+                        msfpMessage(b.value === 'once' ? 'Each title now shows once.' : 'Each title now shows in every library it goes into.');
+                    }, function (e) { msfpError(e, 'It could not be saved.'); msfpPaired(); });
+                });
+            });
+
+            // ---- Where a paired server's libraries go ---------------------------
+
+            // Each paired server's libraries waiting for your choice, by name (the last pass's).
+            var msfpLibraryWaits = {};
+            // The libraries titles can go into (Msfp/Paired/Destinations), read when a window opens.
+            var msfpDest = { films: [], series: [], limited: [] };
+            function msfpLoadDestinations() {
+                return ApiClient.getJSON(ApiClient.getUrl('Msfp/Paired/Destinations')).then(function (r) { msfpDest = r; return r; });
+            }
+            // A drop-down's choices for a kind: not shown, your libraries (an
+            // empty one listed but not choosable: Jellyfin never makes it),
+            // the plugin's, a new library.
+            function msfpDestinationOptions(select, kind, value) {
+                select.innerHTML = '';
+                var add = function (parent, v, text, disabled) {
+                    var o = document.createElement('option');
+                    o.value = v;
+                    o.textContent = text;
+                    o.disabled = !!disabled;
+                    parent.appendChild(o);
+                    return o;
+                };
+                if (value === null) add(select, '?', 'Choose…', true);
+                add(select, 'none', 'Not shown');
+                [[false, 'Your libraries'], [true, 'Made by the plugin']].forEach(function (g) {
+                    var libs = (msfpDest[kind] || []).filter(function (l) { return l.ours === g[0]; });
+                    if (!libs.length) return;
+                    var group = document.createElement('optgroup');
+                    group.label = g[1];
+                    libs.forEach(function (l) {
+                        add(group, l.id, 'Into ' + l.name + (l.ready ? '' : ' · empty, add a file to it first'), !l.ready && l.id !== value);
                     });
+                    select.appendChild(group);
+                });
+                add(select, 'new', 'A new library…');
+                select.value = value === null ? '?' : value === '' ? 'none' : value;
+                select.dataset.prev = select.value;
+            }
+            // A paired server's libraries as rows, one drop-down per kind each
+            // holds; read() gives each library's choices, its kinds not held
+            // kept as they were.
+            function msfpDestinationRows(peer, serverName, libraries) {
+                var box = msfpEl('div');
+                var chosen = [];
+                libraries.forEach(function (l) {
+                    if (l.gone) return;
+                    var choice = { peer: peer, library: l.id, films: l.filmsTo, series: l.seriesTo };
+                    chosen.push(choice);
+                    var kinds = [];
+                    if (l.films) kinds.push(['films', 'Films']);
+                    if (l.series) kinds.push(['series', 'Series']);
+                    var row = msfpEl('div', 'msfpDestRow');
+                    var head = msfpEl('div');
+                    head.appendChild(msfpEl('div', 'msfpName', l.name));
+                    var counts = [];
+                    if (l.films) counts.push(msfpPlural(l.films, 'film'));
+                    if (l.series) counts.push(msfpPlural(l.series, 'series', 'series'));
+                    head.appendChild(msfpEl('div', 'msfpSub', counts.length ? counts.join(', ') : 'Nothing read of it yet'));
+                    if (kinds.some(function (k) { return choice[k[0]] === null; })) head.appendChild(msfpTag('New · waiting for your choice', 'Warn'));
+                    row.appendChild(head);
+                    var right = msfpEl('div', 'msfpDestKinds');
+                    kinds.forEach(function (k) {
+                        var label = msfpEl('label', 'msfpDestKind');
+                        label.appendChild(msfpEl('span', null, k[1]));
+                        var holder = document.createElement('div');
+                        holder.innerHTML = '<select is="emby-select" class="emby-select-withcolor emby-select"></select>';
+                        var select = holder.firstChild;
+                        select.dataset.kind = k[0];
+                        msfpDestinationOptions(select, k[0], choice[k[0]]);
+                        select.addEventListener('change', function () {
+                            if (select.value !== 'new') {
+                                choice[k[0]] = select.value === 'none' ? '' : select.value;
+                                select.dataset.prev = select.value;
+                                return;
+                            }
+                            msfpNewLibrary(k[0], l.name + ' (' + serverName + ')', (k[0] === 'films' ? 'For the films of ' : 'For the series of ') + l.name + ', from ' + serverName + '.').then(function (made) {
+                                choice[k[0]] = made.id;
+                                // Every open drop-down of that kind offers it now.
+                                document.querySelectorAll('#MsfpConfigPage select[data-kind=' + k[0] + ']').forEach(function (other) {
+                                    var keep = other === select ? made.id : other.dataset.prev === '?' ? null : other.dataset.prev === 'none' ? '' : other.dataset.prev;
+                                    msfpDestinationOptions(other, k[0], keep);
+                                });
+                            }, function () { select.value = select.dataset.prev; });
+                        });
+                        label.appendChild(select);
+                        right.appendChild(label);
+                    });
+                    row.appendChild(right);
+                    box.appendChild(row);
+                });
+                if (!chosen.length) box.appendChild(msfpText(serverName + " offers no library yet, or none has been read of it yet."));
+                return { node: box, read: function () { return chosen; } };
+            }
+            // A new library of the plugin's, named by you, made at once: a
+            // promise of it; refused when you cancel.
+            var msfpNewLibraryDone = null;
+            function msfpNewLibrary(kind, name, forText) {
+                return new Promise(function (resolve, reject) {
+                    msfpNewLibraryDone = { kind: kind, resolve: resolve, reject: reject };
+                    document.querySelector('#MsfpNewLibraryFor').textContent = forText;
+                    document.querySelector('#MsfpNewLibraryName').value = name;
+                    document.querySelector('#MsfpNewLibraryProblem').textContent = '';
+                    var limited = msfpDest.limited || [];
+                    document.querySelector('#MsfpNewLibraryUsers').textContent = limited.length
+                        ? 'Not seen yet by: ' + limited.join(', ') + '. Give them access in Jellyfin\'s user settings.'
+                        : 'All your users see it.';
+                    msfpThemeDialogs();
+                    document.querySelector('#MsfpNewLibraryDialog').showModal();
                 });
             }
-            function msfpChooseLibraries(e) {
-                e.target.dataset.chosen = e.target.value;
-                msfpPost('Msfp/Paired/Libraries', {
-                    films: document.querySelector('#MsfpFilmsLibrary').dataset.chosen || '',
-                    series: document.querySelector('#MsfpSeriesLibrary').dataset.chosen || ''
-                }).then(msfpPaired, msfpPaired);
+            document.querySelector('#MsfpNewLibraryCancel').addEventListener('click', function () {
+                document.querySelector('#MsfpNewLibraryDialog').close();
+            });
+            document.querySelector('#MsfpNewLibraryDialog').addEventListener('close', function () {
+                if (msfpNewLibraryDone) {
+                    msfpNewLibraryDone.reject();
+                    msfpNewLibraryDone = null;
+                }
+            });
+            document.querySelector('#MsfpNewLibraryMake').addEventListener('click', function () {
+                var done = msfpNewLibraryDone;
+                if (!done) return;
+                var problem = document.querySelector('#MsfpNewLibraryProblem');
+                problem.textContent = '';
+                msfpPost('Msfp/Paired/Destinations/New', { name: document.querySelector('#MsfpNewLibraryName').value.trim(), kind: done.kind }).then(function (made) {
+                    (msfpDest[done.kind] = msfpDest[done.kind] || []).push(made);
+                    msfpNewLibraryDone = null;
+                    document.querySelector('#MsfpNewLibraryDialog').close();
+                    done.resolve(made);
+                }, function (e) {
+                    if (e && e.json) {
+                        e.json().then(function (r) { problem.textContent = r.error || 'It could not be made.'; }, function () { problem.textContent = 'It could not be made.'; });
+                    } else {
+                        problem.textContent = 'It could not be made.';
+                    }
+                });
+            });
+            // The line under a server's or a group's row: its libraries waiting for your choice.
+            function msfpWaitingLine(names) {
+                return msfpEl('div', 'msfpSub msfpWaitLine', (names.length === 1 ? '1 new library waits' : names.length + ' new libraries wait') + ' for your choice: ' + names.join(', '));
             }
-            document.querySelector('#MsfpFilmsLibrary').addEventListener('change', msfpChooseLibraries);
-            document.querySelector('#MsfpSeriesLibrary').addEventListener('change', msfpChooseLibraries);
 
             // What each paired server provides, for you alone.
             function msfpPairedFrom() {
@@ -782,14 +929,10 @@
                 }, function () { document.querySelector('#MsfpFromBlock').hidden = true; });
             }
 
-            document.querySelector('#MsfpPairedAgain').addEventListener('click', function () {
-                msfpPost('Msfp/Paired/MakeAgain').then(msfpPaired, msfpPaired);
-            });
-
             // One server's window: what you share, what you show, its limits.
             var msfpManaged = null;
             var msfpManagedLimits = null;
-            var msfpTheirsRead = false;
+            var msfpManagedRows = null;
             var msfpPeers = [];
             function msfpManageId(id) {
                 var p = msfpPeers.filter(function (x) { return x.id === id; })[0];
@@ -797,7 +940,6 @@
             }
             function msfpManage(p) {
                 msfpManaged = p;
-                msfpTheirsRead = false;
                 var key = encodeURIComponent(p.id);
                 // What it is offered and may use, as a direct pairing; through a
                 // group only, the group's sharing applies.
@@ -824,30 +966,21 @@
                 var offers = document.querySelector('#MsfpManageOffers');
                 var wants = document.querySelector('#MsfpManageWants');
                 offers.textContent = 'Reading…';
-                wants.textContent = 'Asking ' + p.name + '…';
+                wants.textContent = 'Reading…';
                 ApiClient.getJSON(ApiClient.getUrl('Msfp/Peers/' + key + '/Offers')).then(function (libs) {
                     offers.textContent = '';
                     if (!libs.length) offers.appendChild(msfpText('This server has no film or series library.'));
                     libs.forEach(function (l) { offers.appendChild(msfpLibraryChoice(l, l.offered)); });
                 });
-                ApiClient.getJSON(ApiClient.getUrl('Msfp/Peers/' + key + '/Theirs')).then(function (r) {
+                msfpManagedRows = null;
+                Promise.all([msfpLoadDestinations(), ApiClient.getJSON(ApiClient.getUrl('Msfp/Peers/' + key + '/Destinations'))]).then(function (r) {
+                    if (msfpManaged !== p) return;
                     wants.textContent = '';
-                    var all = msfpChoice('checkbox', '', 'all', r.all, 'Every library it offers, those it adds later too');
-                    all.querySelector('input').id = 'MsfpWantsAll';
-                    wants.appendChild(all);
-                    r.libraries.forEach(function (l) {
-                        wants.appendChild(msfpChoice('checkbox', '', l.id, l.wanted, msfpLibrary(l) + (l.gone ? ' · no longer offered' : '')));
-                    });
-                    var sync = function () {
-                        var on = all.querySelector('input').checked;
-                        wants.querySelectorAll('input:not(#MsfpWantsAll)').forEach(function (b) { if (on) b.checked = true; b.disabled = on; });
-                    };
-                    all.querySelector('input').addEventListener('change', sync);
-                    sync();
-                    msfpTheirsRead = true;
+                    msfpManagedRows = msfpDestinationRows(p.id, p.name, r[1]);
+                    wants.appendChild(msfpManagedRows.node);
                 }, function () {
                     wants.textContent = '';
-                    wants.appendChild(msfpText(p.name + " can't be reached now: what you show of it can't be changed until it can."));
+                    wants.appendChild(msfpText("Where its libraries go couldn't be read: try again."));
                 });
                 msfpThemeDialogs();
                 document.querySelector('#MsfpManageDialog').showModal();
@@ -892,14 +1025,14 @@
                     problem.textContent = msfpLimitsProblem;
                     return;
                 }
-                var picked = function (sel) { return Array.prototype.map.call(document.querySelectorAll(sel + ' input:checked'), function (b) { return b.value; }).filter(function (v) { return v !== 'all'; }); };
+                var picked = function (sel) { return Array.prototype.map.call(document.querySelectorAll(sel + ' input:checked'), function (b) { return b.value; }); };
                 var steps = p.individual ? [msfpPost('Msfp/Peers/' + key + '/Offers', { libraries: picked('#MsfpManageOffers') }), msfpPost('Msfp/Peers/' + key + '/Limits', l)] : [];
                 var local = document.querySelector('#MsfpManageLocal').checked;
                 if (p.individual && local !== !!p.local) steps.push(msfpPost('Msfp/Peers/' + key + '/Local', { on: local }));
                 var trusted = document.querySelector('#MsfpManageTrusted').checked;
                 if (trusted !== !!p.trusted) steps.push(msfpPost('Msfp/Peers/' + key + '/Trusted', { on: trusted }));
-                if (msfpTheirsRead) {
-                    steps.push(msfpPost('Msfp/Peers/' + key + '/Wants', { all: document.querySelector('#MsfpWantsAll').checked, libraries: picked('#MsfpManageWants') }));
+                if (msfpManagedRows) {
+                    steps.push(msfpPost('Msfp/Destinations', { choices: msfpManagedRows.read() }));
                 }
                 Promise.all(steps).then(function () {
                     document.querySelector('#MsfpManageDialog').close();
@@ -979,7 +1112,7 @@
 
             function msfpLoad() {
                 msfpIdentification();
-                msfpPaired();
+                var paired = msfpPaired();
                 ApiClient.getJSON(ApiClient.getUrl('Msfp/Status')).then(function (s) {
                     document.querySelector('#MsfpProblem').textContent = s.on ? '' : (s.problem || 'Federation is off: set this server\'s address in Settings.');
                     document.querySelector('#MsfpFingerprint').textContent = s.on ? s.fingerprint : '—';
@@ -997,7 +1130,7 @@
                     }
                 });
                 msfpLoadCopies();
-                msfpLoadGroups().then(function () {
+                Promise.all([msfpLoadGroups(), paired]).then(function () {
                     return Promise.all([msfpLoadServers(), msfpLoadCodes()]);
                 }).then(function () { msfpRenderGroups(); if (msfpGroupOpen) msfpRenderGroup(); });
             }
@@ -1338,6 +1471,11 @@
                         badges.appendChild(msfpTag({ owner: 'Owner', admin: 'Admin', member: 'Member' }[g.role], g.role === 'member' ? '' : 'Info'));
                         if (msfpWaiting(g)) badges.appendChild(msfpTag(msfpPlural(msfpWaiting(g), 'request') + ' for you', 'Warn'));
                         if (g.joining) badges.appendChild(msfpTag('Joining', 'Info'));
+                        var waits = [];
+                        g.members.forEach(function (m) {
+                            (m.paired && msfpLibraryWaits[m.peer] || []).forEach(function (n) { waits.push(n + ' (' + m.name + ')'); });
+                        });
+                        if (waits.length) badges.appendChild(msfpTag('Library waiting', 'Warn'));
                         if (g.noWayIn) badges.appendChild(msfpTag('No way in', 'Err'));
                         var buttons = [];
                         if (msfpWaiting(g)) buttons.push(msfpPrimary('Answer…', function () { msfpOpenGroup(g.id, 'requests'); }));
@@ -1345,7 +1483,8 @@
                         buttons.push(msfpButton('Open…', function () { msfpOpenGroup(g.id); }));
                         list.appendChild(msfpItem([[msfpEl('div', 'msfpName', g.name || 'A group'), badges],
                             [msfpEl('div', null, msfpPlural(g.members.length, 'server') + (!others ? '' : paired === others ? ', paired with ' + (others === 1 ? 'the other' : 'all ' + others + ' others') : ', paired with ' + paired + ' of the ' + others + ' others')),
-                                msfpEl('div', 'msfpSub', g.offers ? 'You share ' + msfpPlural(g.offers, 'library', 'libraries') + ' with it' : 'You share nothing with it yet')]], buttons));
+                                msfpEl('div', 'msfpSub', g.offers ? 'You share ' + msfpPlural(g.offers, 'library', 'libraries') + ' with it' : 'You share nothing with it yet'),
+                                waits.length ? msfpWaitingLine(waits) : null]], buttons));
                     });
                     if (msfpGroupOpen) {
                         if (groups.some(function (g) { return g.id === msfpGroupOpen; })) {
@@ -1627,7 +1766,14 @@
             // owner also names the group and caps the invites.
             function msfpGroupSettings(g) {
                 var gid = encodeURIComponent(g.id);
-                Promise.all([ApiClient.getJSON(ApiClient.getUrl('Msfp/Groups/' + gid + '/Sharing')), ApiClient.getJSON(ApiClient.getUrl('Msfp/Groups/' + gid + '/Shows'))]).then(function (r) {
+                // Each member's libraries, where they go: one choice per library,
+                // the same as in its server's window.
+                var membersRows = ApiClient.getJSON(ApiClient.getUrl('Msfp/Groups/' + gid + '/Shows')).then(function (members) {
+                    return Promise.all(members.map(function (m) {
+                        return m.peer ? ApiClient.getJSON(ApiClient.getUrl('Msfp/Peers/' + encodeURIComponent(m.peer) + '/Destinations')).then(function (libs) { return { m: m, libs: libs }; }) : { m: m, libs: null };
+                    }));
+                });
+                Promise.all([ApiClient.getJSON(ApiClient.getUrl('Msfp/Groups/' + gid + '/Sharing')), membersRows, msfpLoadDestinations()]).then(function (r) {
                     var sh = r[0], members = r[1];
                     var owner = g.role === 'owner';
                     var nodes = [];
@@ -1638,20 +1784,19 @@
                     var share = msfpShareFields(sh.libraries, sh.libraries.filter(function (l) { return l.offered; }).map(function (l) { return l.id; }), sh.pool, sh.local);
                     nodes = nodes.concat(share.nodes);
 
-                    nodes.push(msfpLine('You show from it', 'msfpDialogLabel'),
-                        msfpLine("Everything its members share with the group shows on your server, now and later. Untick what you don't want.", 'fieldDescription'));
+                    nodes.push(msfpLine('You show on your server', 'msfpDialogLabel'),
+                        msfpLine("Each of its members' libraries, with where its titles go. A server's library has one choice, here and in the server's window.", 'fieldDescription'));
                     var shows = document.createElement('div');
-                    members.forEach(function (m) {
-                        shows.appendChild(msfpLine(m.name || 'A server', 'msfpSectionTitle'));
-                        var box = document.createElement('div');
-                        box.className = 'msfpChoices';
-                        m.libraries.forEach(function (l) {
-                            var c = msfpChoice('checkbox', '', l.id, l.shown, l.name);
-                            c.querySelector('input').dataset.member = m.member;
-                            box.appendChild(c);
-                        });
-                        if (!m.libraries.length) box.appendChild(msfpText("It shares nothing with the group yet, or you aren't paired with it yet."));
-                        shows.appendChild(box);
+                    var rows = [];
+                    members.forEach(function (x) {
+                        shows.appendChild(msfpLine(x.m.name || 'A server', 'msfpSectionTitle'));
+                        if (!x.libs) {
+                            shows.appendChild(msfpText("You aren't paired with it yet."));
+                            return;
+                        }
+                        var r = msfpDestinationRows(x.m.peer, x.m.name || 'A server', x.libs);
+                        rows.push(r);
+                        shows.appendChild(r.node);
                     });
                     if (!members.length) shows.appendChild(msfpText('No other member yet.'));
                     nodes.push(shows);
@@ -1672,10 +1817,10 @@
                     msfpForm('Settings of "' + g.name + '"', '', nodes, 'Save', function () {
                         var shared = share.read();
                         if (!shared) return Promise.reject(msfpLimitsProblem);
-                        var hidden = [];
-                        shows.querySelectorAll('input[type=checkbox]').forEach(function (b) { if (!b.checked && b.dataset.member) hidden.push({ member: b.dataset.member, library: b.value }); });
+                        var choices = [];
+                        rows.forEach(function (r) { choices = choices.concat(r.read()); });
                         var steps = [msfpPost('Msfp/Groups/' + gid + '/Sharing', { libraries: shared.libraries, pool: shared.pool, local: shared.local }),
-                            msfpPost('Msfp/Groups/' + gid + '/Shows', { hidden: hidden })];
+                            msfpPost('Msfp/Destinations', { choices: choices })];
                         if (owner && (name.querySelector('input').value.trim() !== g.name || parseInt(cap.querySelector('input').value, 10) !== g.capPerDay)) {
                             steps.push(msfpPost('Msfp/Groups/' + gid + '/Settings', { name: name.querySelector('input').value.trim(), capPerDay: parseInt(cap.querySelector('input').value, 10) || 5 }));
                         }

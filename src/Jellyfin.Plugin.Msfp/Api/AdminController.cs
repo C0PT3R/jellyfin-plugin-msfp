@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Msfp.Catalog;
 using Jellyfin.Plugin.Msfp.Federation;
 using Jellyfin.Plugin.Msfp.Playback;
+using Jellyfin.Plugin.Msfp.Viewing;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Msfp;
@@ -101,27 +102,16 @@ public sealed class SwitchRequest
     public bool On { get; set; }
 }
 
-/// <summary>The libraries a group doesn't show here, from the operator's page.</summary>
-public sealed class GroupShowsRequest
-{
-    public List<HiddenRequest> Hidden { get; set; } = new();
-}
-
-/// <summary>A member's library, hidden.</summary>
-public sealed class HiddenRequest
-{
-    public string Member { get; set; } = string.Empty;
-
-    public string Library { get; set; } = string.Empty;
-}
-
 /// <summary>A list of libraries, from the operator's page.</summary>
 public sealed class LibrariesRequest
 {
     public List<string> Libraries { get; set; } = new();
+}
 
-    /// <summary>For wants: read every library the peer offers, those it adds later too.</summary>
-    public bool All { get; set; }
+/// <summary>Where paired servers' libraries go, from the operator's page.</summary>
+public sealed class DestinationsRequest
+{
+    public List<LibraryDestination> Choices { get; set; } = new();
 }
 
 /// <summary>A pairing's limits, from the operator's page.</summary>
@@ -186,9 +176,13 @@ public class AdminController : ControllerBase
     private readonly Identification.Identifier _identifier;
     private readonly CopyKeeper _copies;
     private readonly Trusted _trust;
+    private readonly Destinations _destinations;
+    private readonly StandIns _standIns;
 
-    public AdminController(EngineHost host, HostCatalog catalog, WantsKeeper wants, JellyfinPlayback playback, Identification.Identifier identifier, CopyKeeper copies, Trusted trust)
+    public AdminController(EngineHost host, HostCatalog catalog, WantsKeeper wants, JellyfinPlayback playback, Identification.Identifier identifier, CopyKeeper copies, Trusted trust, Destinations destinations, StandIns standIns)
     {
+        _destinations = destinations;
+        _standIns = standIns;
         _trust = trust;
         _copies = copies;
         _host = host;
@@ -407,6 +401,7 @@ public class AdminController : ControllerBase
     {
         await e.BlockPeerAsync(id, ct).ConfigureAwait(false);
         _wants.Forget(id);
+        _destinations.Forget(id);
         _trust.SetPeer(id, false);
         return (object)new { ok = true };
     });
@@ -421,6 +416,7 @@ public class AdminController : ControllerBase
         catch (MsfpException x) when (x.Code == MsfpError.NotFound)
         {
             _wants.Forget(id);
+            _destinations.Forget(id);
             _trust.SetPeer(id, false);
         }
 
@@ -433,6 +429,7 @@ public class AdminController : ControllerBase
     {
         await e.EndAsync(id, ct).ConfigureAwait(false);
         _wants.Forget(id);
+        _destinations.Forget(id);
         _trust.SetPeer(id, false);
         return new { ok = true };
     });
@@ -505,25 +502,54 @@ public class AdminController : ControllerBase
         return View(p);
     });
 
-    /// <summary>The libraries the peer offers this server, asked now, those read marked.</summary>
-    [HttpGet("Peers/{id}/Theirs")]
-    public Task<ContentResult> Theirs(string id, CancellationToken ct) => Run(async e => new
+    /// <summary>
+    /// A paired server's libraries, as last listed: what each holds as read
+    /// of it (films, series), and where each kind goes (null: not chosen
+    /// yet, "": not shown; a library gone counts as not chosen).
+    /// </summary>
+    [HttpGet("Peers/{id}/Destinations")]
+    public Task<ContentResult> PeerDestinations(string id, CancellationToken ct) => Run(async e =>
     {
-        all = _wants.WantsAll(id),
-        libraries = (await e.TheirLibrariesAsync(id, ct).ConfigureAwait(false)).Select(l => new { id = l.Id, name = l.Name, wanted = l.Wanted, gone = l.Gone }),
+        var held = Destinations.Counts(await _standIns.TitlesOfAsync(id, ct).ConfigureAwait(false));
+        var ours = _standIns.DestinationLibraries();
+        string? Of(string library, StandIns.Shelf shelf) => _destinations.Of(id, library, shelf) is { } choice
+            ? (choice.Length == 0 ? string.Empty : ours.FirstOrDefault(d => d.Id == StandIns.IdOf(choice) && d.Takes(shelf))?.Id)
+            : null;
+        return (await e.WantsAsync(id, ct).ConfigureAwait(false)).Select(l =>
+        {
+            var h = held.GetValueOrDefault(l.Id) ?? new HeldCounts(0, 0);
+            return new { id = l.Id, name = l.Name, gone = l.Gone, films = h.Films, series = h.Series, filmsTo = Of(l.Id, StandIns.Shelf.Films), seriesTo = Of(l.Id, StandIns.Shelf.Series) };
+        }).ToList();
     });
 
-    /// <summary>Sets which of a peer's libraries this server reads; a reading follows at once.</summary>
-    [HttpPost("Peers/{id}/Wants")]
-    public Task<ContentResult> SetWants(string id, [FromBody] LibrariesRequest request, CancellationToken ct) => Run(async e =>
+    /// <summary>
+    /// Sets where paired servers' libraries go (from a server's window or a
+    /// group's): each kind into a library of that kind that can take titles,
+    /// or not shown; titles kept in step at once.
+    /// </summary>
+    [HttpPost("Destinations")]
+    public async Task<ContentResult> SetDestinations([FromBody] DestinationsRequest request, CancellationToken ct)
     {
-        _wants.Set(id, request.All);
-        var libraries = request.All
-            ? (await e.TheirLibrariesAsync(id, ct).ConfigureAwait(false)).Where(l => !l.Gone).Select(l => l.Id).ToList()
-            : request.Libraries;
-        await e.SetWantsAsync(id, libraries, ct).ConfigureAwait(false);
-        return View(await e.PeerAsync(id, ct).ConfigureAwait(false));
-    });
+        var ours = _standIns.DestinationLibraries();
+        bool Valid(string? choice, StandIns.Shelf shelf) =>
+            choice is null || choice.Length == 0 || ours.Any(d => d.Id == StandIns.IdOf(choice) && d.Takes(shelf) && (d.Folder is not null || d.Ours));
+        if (request.Choices.Any(c => !Valid(c.Films, StandIns.Shelf.Films) || !Valid(c.Series, StandIns.Shelf.Series)))
+        {
+            return Json(new { error = "Not a library that can take those titles: an empty library can't (add a file to it first).", code = "library" }, 400);
+        }
+
+        _destinations.Set(request.Choices.Select(c => new LibraryDestination
+        {
+            Peer = c.Peer,
+            Library = c.Library,
+            Films = c.Films is { Length: > 0 } f ? StandIns.IdOf(f) : c.Films,
+            Series = c.Series is { Length: > 0 } s ? StandIns.IdOf(s) : c.Series,
+        }));
+        // The page's "waiting" marks at once; the titles follow in the background.
+        await _standIns.KeepWaitingAsync(ct).ConfigureAwait(false);
+        _standIns.Now();
+        return Json(new { ok = true });
+    }
 
     /// <summary>Reads a peer's catalog now.</summary>
     [HttpPost("Peers/{id}/Read")]
@@ -641,20 +667,15 @@ public class AdminController : ControllerBase
     [HttpPost("Groups/{id}/Answer")]
     public Task<ContentResult> GroupAnswer(string id, [FromBody] GroupActionRequest r, CancellationToken ct) => Act(e => e.SetGroupAnswerAsync(id, r.On, ct));
 
-    /// <summary>What this server shows from a group: each member's libraries, all shown unless hidden.</summary>
+    /// <summary>A group's other members, each with its peer (empty: not paired with it yet; its libraries' destinations are the peer's).</summary>
     [HttpGet("Groups/{id}/Shows")]
     public Task<ContentResult> GroupShows(string id, CancellationToken ct) => Run(async e =>
         (await e.GroupShowsAsync(id, ct).ConfigureAwait(false)).Members.Select(m => new
         {
             member = m.Member,
             name = m.Name,
-            libraries = m.Libraries.Select(l => new { id = l.Id, name = l.Name, shown = l.Shown }),
+            peer = m.Peer,
         }).ToList());
-
-    /// <summary>Sets the members' libraries this server doesn't show from a group.</summary>
-    [HttpPost("Groups/{id}/Shows")]
-    public Task<ContentResult> SetGroupShows(string id, [FromBody] GroupShowsRequest r, CancellationToken ct) =>
-        Act(e => e.SetGroupShowsAsync(id, r.Hidden.Select(h => new HiddenLibrary(h.Member, h.Library)).ToList(), ct));
 
     /// <summary>This server's libraries, those offered to the group marked, and the pool it lends.</summary>
     [HttpGet("Groups/{id}/Sharing")]
@@ -881,7 +902,9 @@ public class AdminController : ControllerBase
         theirLimits = p.TheirLimits,
         moving = p.Moving?.Address,
         offers = p.Offers,
-        wants = p.Wants,
+        // The libraries shown: those with a destination chosen for a kind
+        // (every library is read, so the engine's count says nothing).
+        wants = _destinations.All().Count(d => d.Peer == p.Id && (!string.IsNullOrEmpty(d.Films) || !string.IsNullOrEmpty(d.Series))),
         wantsGone = p.WantsGone,
         parts = p.Parts.Keys,
         groups = p.Groups,

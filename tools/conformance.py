@@ -192,7 +192,8 @@ class Operator:
 
     def op_want(self):
         pid = self.suite(False, ("paired",))
-        print("  [operator] reads all: %s" % call("POST", "/Msfp/Peers/%s/Wants" % pid, {"All": True, "Libraries": []})[0])
+        # Since 0.13 every library offered is read; where each goes is a destination.
+        print("  [operator] reads every library it offers (always): %s" % pid)
 
     def op_change(self):
         if not media:

@@ -4,6 +4,38 @@ What changed in each release of MSFP Federation for Jellyfin, for the
 owners of the servers it runs on. Each release's notes on GitHub are its
 section here.
 
+## Unreleased
+
+**You choose where each paired server's library goes.** Every library a
+paired server offers is now read, and listed in its window (and a
+group's settings) with how many films and series it holds. For each
+kind you pick a destination: one of your libraries, one made by the
+plugin, a new library (made at once, under the name you give it), or not
+shown. A new library waits for your choice, marked on the server's row,
+and nothing of it is shown until then. The plugin no longer makes a
+library by itself, and keeps the ones it made until you remove them, or
+uninstall it.
+
+**A title in several libraries is shown only once** by default: in the
+first library it goes into, yours before the plugin's, and not at all if
+you have it already. A setting under "Their titles on your server" shows
+it in each library it goes into instead.
+
+At the first start after the update, each library shown before goes on
+into the library its titles were in, so nothing moves and your users
+keep what they watched; a library that wasn't shown is set to not shown,
+and any other waits for your choice.
+
+**Fixed:**
+- Saving a setting no longer cuts off every playback in progress.
+- The identifications you chose are kept when a library stops being
+  offered, or the last pairing ends.
+- One title TMDB can't answer for no longer stops identifying the rest.
+- Uninstalling the plugin takes paired servers' titles out of your
+  libraries, and removes the libraries it made.
+- Titles of a kind were not placed while the library they go into had no
+  folder item yet.
+
 ## 0.12.0 (2026-11-29)
 
 **Paired servers' titles are in your own libraries.** A film or a series

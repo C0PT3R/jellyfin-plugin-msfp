@@ -58,6 +58,9 @@ public sealed class Identifier : BackgroundService
     /// <summary>The identities found; shared with the catalog and the page.</summary>
     internal Identities Identities { get; } = Identities.InDataFolder();
 
+    // Titles failing in a row that end a pass (TMDB out of reach).
+    private const int FailuresToStop = 5;
+
     /// <summary>Whether a run is going on, for the page.</summary>
     internal bool Running { get; private set; }
 
@@ -191,6 +194,7 @@ public sealed class Identifier : BackgroundService
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var failedInARow = 0;
         foreach (var library in await OfferedAsync(engine, ct).ConfigureAwait(false))
         {
             var items = _library.GetItemList(new InternalItemsQuery
@@ -210,11 +214,26 @@ public sealed class Identifier : BackgroundService
                     continue;
                 }
 
-                await IdentifyAsync(src, item, roots, ct).ConfigureAwait(false);
+                // A title TMDB fails on waits for the next pass; the others
+                // go on. Failures in a row mean TMDB is out of reach: the
+                // pass ends there, and forgets nothing (2026-12-11 review).
+                try
+                {
+                    await IdentifyAsync(src, item, roots, ct).ConfigureAwait(false);
+                    failedInARow = 0;
+                }
+                catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    _log.LogWarning(e, "MSFP: {Name} couldn't be identified now; tried again at the next pass", item.Name);
+                    if (++failedInARow >= FailuresToStop)
+                    {
+                        throw new IOException("TMDB failed on " + FailuresToStop + " titles in a row", e);
+                    }
+                }
             }
         }
 
-        Identities.KeepOnly(seen);
+        Identities.KeepOnly(seen, k => Guid.TryParseExact(k, "N", out var id) && _library.GetItemById(id) is not null);
     }
 
     // Matches the item when it has never been, or when its files changed;

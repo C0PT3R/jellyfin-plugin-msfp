@@ -83,10 +83,17 @@ public sealed class StandIns : IHostedService, IDisposable
     private readonly ILibraryMonitor _monitor;
     private readonly Microsoft.EntityFrameworkCore.IDbContextFactory<Jellyfin.Database.Implementations.JellyfinDbContext> _db;
     private readonly Trusted _trust;
+    private readonly Destinations _destinations;
+    private readonly WantsKeeper _wants;
     private readonly ILogger<StandIns> _log;
     private readonly object _lock = new();
     private readonly SemaphoreSlim _running = new(1, 1);
     private int _again;
+
+    // Set once the owner uninstalls the plugin: every pass from then on
+    // takes all the paired servers' titles out, and the plugin's own
+    // libraries with them (2026-12-11 review).
+    private volatile bool _uninstalling;
     private SeasonImages? _seasonImages;
     private Timer? _settle;
     private Timer? _every;
@@ -108,8 +115,12 @@ public sealed class StandIns : IHostedService, IDisposable
         ILibraryMonitor monitor,
         Microsoft.EntityFrameworkCore.IDbContextFactory<Jellyfin.Database.Implementations.JellyfinDbContext> db,
         Trusted trust,
+        Destinations destinations,
+        WantsKeeper wants,
         ILogger<StandIns> log)
     {
+        _destinations = destinations;
+        _wants = wants;
         _trust = trust;
         _db = db;
         _previews = previews;
@@ -178,7 +189,7 @@ public sealed class StandIns : IHostedService, IDisposable
             }
         }
 
-        var wanted = Wanted.Of(await LivePeersAsync(engine, ct).ConfigureAwait(false), Held(), Links(), Themes);
+        var wanted = Planned(await LivePeersAsync(engine, ct).ConfigureAwait(false), _uninstalling).All;
         lock (_lock)
         {
             _wanted ??= wanted;
@@ -208,14 +219,112 @@ public sealed class StandIns : IHostedService, IDisposable
     /// <summary>What the page shows: where the titles go and how many there are.</summary>
     public StandInStatus Status { get; private set; } = new();
 
-    /// <summary>The folder a library's stand-ins are under (with a README: Jellyfin gives an empty folder no item).</summary>
-    internal static string FolderOf(string dataFolder, Shelf shelf) =>
-        Path.Combine(dataFolder, "paired", shelf == Shelf.Films ? "films" : "series");
+    /// <summary>The folder the plugin's libraries are under, each in a folder of its own holding a README only (Jellyfin gives an empty folder no item).</summary>
+    internal static string PairedFolder(string dataFolder) => Path.Combine(dataFolder, "paired");
 
-    /// <summary>Whether a Jellyfin library is one of the plugin's two, by its folders.</summary>
+    /// <summary>The folder of one of the two libraries the plugin made before 0.13, when this server had no library of that kind.</summary>
+    internal static string FolderOf(string dataFolder, Shelf shelf) =>
+        Path.Combine(PairedFolder(dataFolder), shelf == Shelf.Films ? "films" : "series");
+
+    /// <summary>Whether a Jellyfin library is one the plugin made, by its folders.</summary>
     public static bool IsOurs(VirtualFolderInfo folder) =>
-        Plugin.Instance is { } p && (folder.Locations ?? []).Any(l =>
-            SamePath(l, FolderOf(p.DataFolderPath, Shelf.Films)) || SamePath(l, FolderOf(p.DataFolderPath, Shelf.Series)));
+        Plugin.Instance is { } p && (folder.Locations ?? []).Any(l => Under(l, PairedFolder(p.DataFolderPath)));
+
+    /// <summary>
+    /// A library titles can go into: its ID (as Jellyfin's "N" form), name,
+    /// kind, whether the plugin made it, its folders, and the items of
+    /// those Jellyfin has made (none until its first scan; an empty library
+    /// never gets them, and can't take titles).
+    /// </summary>
+    internal sealed record Destination(string Id, string Name, CollectionTypeOptions Kind, bool Ours, IReadOnlyList<string> Locations, IReadOnlyList<Folder> Folders)
+    {
+        /// <summary>Its first folder's item, which stand-ins go under; null until Jellyfin has made it.</summary>
+        public Folder? Folder => Folders.Count > 0 ? Folders[0] : null;
+
+        /// <summary>Whether it takes a kind of title.</summary>
+        public bool Takes(Shelf shelf) => Kind == (shelf == Shelf.Films ? CollectionTypeOptions.movies : CollectionTypeOptions.tvshows);
+    }
+
+    /// <summary>
+    /// The films and series libraries, in the order a title shown once goes
+    /// into the first of them: the operator's own, then the plugin's, each
+    /// by name (never Jellyfin's order, which a library added changes).
+    /// </summary>
+    internal IReadOnlyList<Destination> DestinationLibraries()
+    {
+        var list = new List<Destination>();
+        foreach (var f in _library.GetVirtualFolders())
+        {
+            if (f.CollectionType is not ({ } kind and (CollectionTypeOptions.movies or CollectionTypeOptions.tvshows)) || IdOf(f.ItemId) is not { } id)
+            {
+                continue;
+            }
+
+            var locations = (f.Locations ?? []).ToList();
+            var folders = locations.Select(l => _library.FindByPath(l, true)).OfType<Folder>().ToList();
+            list.Add(new Destination(id, f.Name ?? string.Empty, kind, IsOurs(f), locations, folders));
+        }
+
+        return list.OrderBy(d => d.Ours).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Name, StringComparer.Ordinal)
+            .ThenBy(d => d.Id, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>A library's ID in one form (Jellyfin's "N"), whatever form it came in; null for none.</summary>
+    internal static string? IdOf(string? id) =>
+        Guid.TryParse(id, out var g) && g != Guid.Empty ? g.ToString("N") : null;
+
+    /// <summary>
+    /// Makes a library of the plugin's for a kind, named by the operator,
+    /// at once: a folder of its own under the plugin's data folder, with its
+    /// README. Refused (ArgumentException) for an empty name or one a
+    /// library has.
+    /// </summary>
+    internal async Task<Destination> NewLibraryAsync(string name, Shelf shelf)
+    {
+        name = name.Trim();
+        if (name.Length == 0)
+        {
+            throw new ArgumentException("Give the library a name.");
+        }
+
+        if (_library.GetVirtualFolders().Any(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ArgumentException("A library named \"" + name + "\" exists already.");
+        }
+
+        var plugin = Plugin.Instance ?? throw new InvalidOperationException("The plugin isn't loaded.");
+        var dir = Path.Combine(PairedFolder(plugin.DataFolderPath), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "README.txt"), Readme);
+        try
+        {
+            await _library.AddVirtualFolder(name, shelf == Shelf.Films ? CollectionTypeOptions.movies : CollectionTypeOptions.tvshows, OptionsFor(dir), true).ConfigureAwait(false);
+        }
+        catch
+        {
+            Directory.Delete(dir, true);
+            throw;
+        }
+
+        _log.LogInformation("MSFP: library {Name} made for paired servers' titles", name);
+        return DestinationLibraries().First(d => d.Locations.Any(l => SamePath(l, dir)));
+    }
+
+    private const string Readme = "Titles from the servers this one is paired with (MSFP Federation plugin). Kept by the plugin: nothing to put here.\n";
+
+    // A library of the plugin's: no file of its own to watch or read images of.
+    private LibraryOptions OptionsFor(string dir) => new()
+    {
+        PathInfos = [new MediaPathInfo(dir)],
+        EnableRealtimeMonitor = false,
+        EnableTrickplayImageExtraction = false,
+        ExtractTrickplayImagesDuringLibraryScan = false,
+        EnableChapterImageExtraction = false,
+        ExtractChapterImagesDuringLibraryScan = false,
+        SaveLocalMetadata = false,
+        PreferredMetadataLanguage = _server.Configuration.PreferredMetadataLanguage,
+        MetadataCountryCode = _server.Configuration.MetadataCountryCode,
+    };
 
     /// <inheritdoc />
     public Task StartAsync(CancellationToken cancellationToken)
@@ -226,6 +335,7 @@ public sealed class StandIns : IHostedService, IDisposable
         _host.Events += Event;
         _identifier.Identities.Changed += IdentitiesChanged;
         _trust.Changed += TrustChanged;
+        Plugin.Uninstalling += Uninstalling;
         if (Plugin.Instance is { } plugin)
         {
             plugin.ConfigurationChanged += SettingsSaved;
@@ -259,6 +369,7 @@ public sealed class StandIns : IHostedService, IDisposable
         _host.Events -= Event;
         _identifier.Identities.Changed -= IdentitiesChanged;
         _trust.Changed -= TrustChanged;
+        Plugin.Uninstalling -= Uninstalling;
         if (Plugin.Instance is { } plugin)
         {
             plugin.ConfigurationChanged -= SettingsSaved;
@@ -287,17 +398,6 @@ public sealed class StandIns : IHostedService, IDisposable
     }
 
     /// <summary>
-    /// The owner's libraries a kind can go into, for the page: films
-    /// libraries or series libraries, the plugin's own left out, by name
-    /// (the default is the first Jellyfin has made, Placement.Choose).
-    /// </summary>
-    internal IReadOnlyList<Placement.LibraryInfo> LibrariesFor(Shelf shelf)
-    {
-        var kind = shelf == Shelf.Films ? CollectionTypeOptions.movies : CollectionTypeOptions.tvshows;
-        return Placement.Mine(_library.GetVirtualFolders().Select(Info), kind);
-    }
-
-    /// <summary>
     /// What each paired server provides here, for the owner (decision 4):
     /// the films and series the last pass placed, each under every server
     /// holding a copy of it, a series with how many of its episodes that
@@ -313,7 +413,7 @@ public sealed class StandIns : IHostedService, IDisposable
         }
 
         var names = (await engine.PeersAsync(ct).ConfigureAwait(false)).ToDictionary(p => p.Id, p => p.Name, StringComparer.Ordinal);
-        var owned = OwnedSeries();
+        var owned = OwnedSeries(null);
         var byPeer = new Dictionary<string, PeerTitles>(StringComparer.Ordinal);
         PeerTitles Of(string peer)
         {
@@ -353,20 +453,17 @@ public sealed class StandIns : IHostedService, IDisposable
         var list = byPeer.Values.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         foreach (var p in list)
         {
-            p.Films.Sort((a, b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name));
-            p.Series.Sort((a, b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name));
+            // A title shown in several libraries is listed once.
+            foreach (var titles in new[] { p.Films, p.Series })
+            {
+                var once = titles.GroupBy(t => (t.Name, t.Year, t.Yours)).Select(g => g.OrderByDescending(t => t.Episodes).First()).ToList();
+                titles.Clear();
+                titles.AddRange(once);
+                titles.Sort((a, b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name));
+            }
         }
 
         return list;
-    }
-
-    /// <summary>Makes a library again that its owner removed, then keeps it in step.</summary>
-    internal async Task MakeAgainAsync(CancellationToken ct)
-    {
-        var made = Made();
-        made.Films = made.Series = false;
-        SaveMade(made);
-        await KeepAsync(ct).ConfigureAwait(false);
     }
 
     // This server's own titles changed: what it holds may have.
@@ -560,6 +657,30 @@ public sealed class StandIns : IHostedService, IDisposable
         }
     }
 
+    // Uninstalled: Jellyfin deletes no item without a file, so the
+    // stand-ins go now, while the plugin still runs (until the restart).
+    private void Uninstalling()
+    {
+        _uninstalling = true;
+        _log.LogInformation("MSFP: the plugin is being uninstalled; the paired servers' titles are taken out of the libraries");
+        Run();
+    }
+
+    /// <summary>Each paired server's libraries waiting for a choice, as the choices are now (for the page, before the pass that follows).</summary>
+    internal async Task KeepWaitingAsync(CancellationToken ct)
+    {
+        if (_host.Engine is not { } engine)
+        {
+            return;
+        }
+
+        var chosen = Chooser(DestinationLibraries().ToDictionary(d => d.Id, StringComparer.Ordinal));
+        Status.Waiting = await WaitingAsync(await LivePeersAsync(engine, ct).ConfigureAwait(false), chosen, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Keeps the stand-ins in step now (a choice saved on the page), in the background.</summary>
+    internal void Now() => Run();
+
     private void Run()
     {
         _ = Task.Run(async () =>
@@ -595,7 +716,16 @@ public sealed class StandIns : IHostedService, IDisposable
         {
             List<(string Peer, IEnumerable<Title> Titles)> peers;
             var trusted = new HashSet<string>(StringComparer.Ordinal);
-            if (_host.Engine is { } engine)
+            if (!_uninstalling && _host.Engine is { } opened && !_destinations.Known)
+            {
+                await MigrateAsync(opened, plugin, ct).ConfigureAwait(false);
+            }
+
+            if (_uninstalling)
+            {
+                peers = [];
+            }
+            else if (_host.Engine is { } engine)
             {
                 peers = await LivePeersAsync(engine, ct).ConfigureAwait(false);
                 trusted = _trust.Of(await engine.PeersAsync(ct).ConfigureAwait(false));
@@ -611,19 +741,12 @@ public sealed class StandIns : IHostedService, IDisposable
                 return;
             }
 
-            var wanted = Wanted.Of(peers, Held(), Links(), Themes);
+            var planned = Planned(peers, _uninstalling);
+            var wanted = planned.All;
             _wanted = wanted;
-            var films = TargetOf(plugin, Shelf.Films);
-            var series = TargetOf(plugin, Shelf.Series);
-            var counts = new StandInStatus
-            {
-                Films = films.Status,
-                Series = series.Status,
-                FilmsName = films.Name,
-                SeriesName = series.Name,
-                FilmsOurs = films.Ours,
-                SeriesOurs = series.Ours,
-            };
+            var ownedAll = planned.Once ? OwnedSeries(null) : [];
+            var parts = planned.Plan.Select(p => new Part(planned.ById[p.Destination], p.Wanted, planned.Once ? ownedAll : OwnedSeries(planned.ById[p.Destination]))).ToList();
+            var counts = new StandInStatus { Waiting = await WaitingAsync(peers, planned.Chosen, ct).ConfigureAwait(false) };
 
             // "Recently added": when this server first saw each title.
             var seenFile = FirstSeen.PathIn(plugin.DataFolderPath);
@@ -644,21 +767,20 @@ public sealed class StandIns : IHostedService, IDisposable
             }
 
             var pass = new Pass(seen, DateTime.UtcNow);
-            if (films.Folder is { } ff)
-            {
-                counts.FilmCount = await KeepFilmsAsync(ff, wanted, pass, ct).ConfigureAwait(false);
-            }
-
-            if (series.Folder is { } sf)
-            {
-                (counts.SeriesCount, counts.EpisodeCount) = await KeepSeriesAsync(sf, wanted, pass, ct).ConfigureAwait(false);
-            }
+            // A destination not ready yet (being made) gets nothing new, but
+            // the rest of the pass runs: what is no longer wanted goes,
+            // episodes go into the owner's series (2026-12-11 review).
+            counts.FilmCount = await KeepFilmsAsync(parts, pass, ct).ConfigureAwait(false);
+            (counts.SeriesCount, counts.EpisodeCount) = await KeepSeriesAsync(parts, pass, ct).ConfigureAwait(false);
 
             counts.ExtraCount = await KeepExtrasAsync(wanted, ct).ConfigureAwait(false);
             var trust = new Trust(wanted.Holders(), trusted);
             _trustNow = trust;
             await KeepRatingsAsync(trust, ct).ConfigureAwait(false);
-            await RemoveOldLibrariesAsync(plugin, films, series).ConfigureAwait(false);
+            if (_uninstalling)
+            {
+                await RemoveLibrariesAsync(plugin).ConfigureAwait(false);
+            }
 
             // Only once their titles are dated: a first reading's count as old.
             seen.Read(peers.Where(p => p.Titles.Any()).Select(p => p.Peer));
@@ -704,34 +826,51 @@ public sealed class StandIns : IHostedService, IDisposable
                 continue;
             }
 
-            var titles = new List<Title>();
-            var after = string.Empty;
-            while (true)
-            {
-                var page = await store.ReadAsync(tx => tx.PeerTitlesAsync(p.Id, after, 5000), ct).ConfigureAwait(false);
-                titles.AddRange(page);
-                if (page.Count < 5000)
-                {
-                    break;
-                }
-
-                after = page[^1].Key;
-            }
-
-            peers.Add((p.Id, titles));
+            peers.Add((p.Id, await TitlesOfAsync(p.Id, ct).ConfigureAwait(false)));
         }
 
         return peers;
+    }
+
+    /// <summary>The titles read of a paired server (none while federation is off).</summary>
+    internal async Task<List<Title>> TitlesOfAsync(string peer, CancellationToken ct)
+    {
+        var titles = new List<Title>();
+        if (_host.Store is not { } store)
+        {
+            return titles;
+        }
+
+        var after = string.Empty;
+        while (true)
+        {
+            var page = await store.ReadAsync(tx => tx.PeerTitlesAsync(peer, after, 5000), ct).ConfigureAwait(false);
+            titles.AddRange(page);
+            if (page.Count < 5000)
+            {
+                break;
+            }
+
+            after = page[^1].Key;
+        }
+
+        return titles;
     }
 
     // What this server holds itself, by TMDB and TheTVDB: the plugin's
     // identity of a title where there is one (the libraries offered),
     // Jellyfin's IDs otherwise; a series' episodes by TMDB's or TheTVDB's ID
     // where known (the identity's map, Jellyfin's IDs), by their numbers
-    // otherwise.
-    private Held Held()
+    // otherwise. Within a library only (null: all of them).
+    private Held Held(Destination? within)
     {
         var held = new Held();
+        if (within is { Folders.Count: 0 })
+        {
+            return held;
+        }
+
+        var ancestors = AncestorsOf(within);
         var identities = _identifier.Identities;
         var seriesIds = new Dictionary<Guid, (long Tmdb, long Tvdb, TitleIdentity? Identity)>();
         foreach (var item in _library.GetItemList(new InternalItemsQuery
@@ -739,6 +878,7 @@ public sealed class StandIns : IHostedService, IDisposable
             IncludeItemTypes = [BaseItemKind.Movie, BaseItemKind.Series],
             Recursive = true,
             IsVirtualItem = false,
+            AncestorIds = ancestors,
         }))
         {
             if (PairedSources.IsStandIn(item))
@@ -770,6 +910,7 @@ public sealed class StandIns : IHostedService, IDisposable
             IncludeItemTypes = [BaseItemKind.Episode],
             Recursive = true,
             IsVirtualItem = false,
+            AncestorIds = ancestors,
         }))
         {
             if (item is not Episode e || PairedSources.IsStandIn(e) || !seriesIds.TryGetValue(e.SeriesId, out var s)
@@ -841,63 +982,202 @@ public sealed class StandIns : IHostedService, IDisposable
         return Placement.Links(pairs);
     }
 
-    // Where a kind's titles held by no one here go: a library's first
-    // folder, how it is ("ready", "making" until its first scan,
-    // "removed"), its name, whether it is one of the plugin's.
-    private sealed record Target(Folder? Folder, string Status, string Name, bool Ours);
+    // Where the paired servers' titles go: the destination libraries by ID,
+    // the one chosen for a paired server's library's kind (a library gone,
+    // or of another kind, as none), each destination's stand-ins, and all
+    // of them by path. Uninstalled: no library to put titles in.
+    private sealed record Planning(
+        Dictionary<string, Destination> ById,
+        Func<string, string, Shelf, Destination?> Chosen,
+        List<(string Destination, Wanted Wanted)> Plan,
+        Wanted All,
+        bool Once);
 
-    /// <summary>A Jellyfin library as <see cref="Placement"/> sees it.</summary>
-    internal static Placement.LibraryInfo Info(VirtualFolderInfo f) => new(f.ItemId ?? string.Empty, f.Name ?? string.Empty, f.CollectionType, IsOurs(f));
-
-    /// <summary>The library the owner chose for a kind (empty: the first), as the configuration says.</summary>
-    internal static string ChosenFor(Plugin plugin, Shelf shelf) =>
-        (shelf == Shelf.Films ? plugin.Configuration.PeersFilmsLibrary : plugin.Configuration.PeersSeriesLibrary) ?? string.Empty;
-
-    // The owner's library for a kind (their choice, else the first of that
-    // kind Jellyfin has made: one whose folders are all empty never is), at
-    // its first folder; one of the plugin's own only when this server has
-    // none of that kind.
-    private Target TargetOf(Plugin plugin, Shelf shelf)
+    private Planning Planned(List<(string Peer, IEnumerable<Title> Titles)> peers, bool uninstalling)
     {
-        var folders = _library.GetVirtualFolders();
-        var kind = shelf == Shelf.Films ? CollectionTypeOptions.movies : CollectionTypeOptions.tvshows;
-        Folder? FirstFolder(VirtualFolderInfo library) =>
-            (library.Locations ?? []).Select(l => _library.FindByPath(l, true)).OfType<Folder>().FirstOrDefault();
-        bool Ready(Placement.LibraryInfo l) => folders.FirstOrDefault(f => f.ItemId == l.Id) is { } f && FirstFolder(f) is not null;
-        if (Placement.Choose(folders.Select(Info), kind, ChosenFor(plugin, shelf), Ready) is { } pick
-            && folders.FirstOrDefault(f => f.ItemId == pick.Id) is { } library)
-        {
-            var folder = FirstFolder(library);
-            return new Target(folder, folder is null ? "making" : "ready", library.Name ?? string.Empty, false);
-        }
-
-        var (f, status, name) = Library(plugin, shelf);
-        return new Target(f, status, name, true);
+        var libraries = uninstalling ? [] : DestinationLibraries();
+        var byId = libraries.ToDictionary(d => d.Id, StringComparer.Ordinal);
+        var chosen = Chooser(byId);
+        var routed = Destinations.Split(peers, (peer, library, shelf) => chosen(peer, library, shelf)?.Id);
+        var once = Plugin.Instance?.Configuration.PeersTitlesOnce != false;
+        var plan = Destinations.Plan(routed, libraries.Select(d => d.Id).ToList(), once, Held(null), d => Held(byId[d]), Links(), Themes);
+        return new Planning(byId, chosen, plan, Wanted.Merge(plan.Select(p => p.Wanted)), once);
     }
 
-    // The plugin's own library of a kind, once the owner has one of that
-    // kind and none of the paired servers' titles is left in it (they moved
-    // at this pass): removed, as an update from 0.11 does once. Made again
-    // only if the owner's libraries of that kind all go.
-    private async Task RemoveOldLibrariesAsync(Plugin plugin, Target films, Target series)
+    // The library chosen for a paired server's library's kind, among these.
+    private Func<string, string, Shelf, Destination?> Chooser(Dictionary<string, Destination> byId) =>
+        (peer, library, shelf) => IdOf(_destinations.Of(peer, library, shelf)) is { } id && byId.TryGetValue(id, out var d) && d.Takes(shelf) ? d : null;
+
+    // A destination library's stand-ins in a pass: the library, what goes
+    // into it, and the owner's series there whose episodes paired servers'
+    // add to (shown once: anywhere).
+    private sealed record Part(Destination Library, Wanted Wanted, List<(Series Series, long Tmdb, long Tvdb, int Episodes)> Owned);
+
+    // Each paired server's libraries waiting for the operator's choice, by
+    // name: holding a kind of title no destination is chosen for (or one
+    // gone), the server's libraries no longer offered aside.
+    private async Task<Dictionary<string, List<string>>> WaitingAsync(
+        List<(string Peer, IEnumerable<Title> Titles)> peers, Func<string, string, Shelf, Destination?> chosen, CancellationToken ct)
     {
-        var removals = new List<(Shelf Shelf, Target Target, string Dir, VirtualFolderInfo Old)>();
-        foreach (var (shelf, target) in new[] { (Shelf.Films, films), (Shelf.Series, series) })
+        var waiting = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        if (_host.Engine is not { } engine)
         {
+            return waiting;
+        }
+
+        foreach (var (peer, titles) in peers)
+        {
+            var held = Destinations.Counts(titles);
+            List<WantedLibrary> libraries;
+            try
+            {
+                libraries = (await engine.WantsAsync(peer, ct).ConfigureAwait(false)).ToList();
+            }
+            catch (MsfpException)
+            {
+                continue;
+            }
+
+            string? Choice(string library, Shelf shelf) =>
+                _destinations.Of(peer, library, shelf) is { Length: 0 } ? string.Empty : chosen(peer, library, shelf)?.Id;
+            var names = libraries.Where(l => !l.Gone && held.TryGetValue(l.Id, out var h) && Destinations.Waits(h, Choice(l.Id, Shelf.Films), Choice(l.Id, Shelf.Series)))
+                .Select(l => l.Name).ToList();
+            if (names.Count > 0)
+            {
+                waiting[peer] = names;
+            }
+        }
+
+        return waiting;
+    }
+
+    // The update from one library per kind for all paired servers (0.12):
+    // each library read before goes on into the library its kind went into
+    // (the one the operator chose, else the first of that kind Jellyfin had
+    // made, else the plugin's own); one not read is not shown; one never
+    // listed waits for the operator's choice. Then every library offered is
+    // read (WantsKeeper), and the groups hide none: where titles go is the
+    // destinations' to say.
+    private async Task MigrateAsync(MsfpEngine engine, Plugin plugin, CancellationToken ct)
+    {
+        var libraries = DestinationLibraries();
+        string? Before(Shelf shelf)
+        {
+            var kind = shelf == Shelf.Films ? CollectionTypeOptions.movies : CollectionTypeOptions.tvshows;
+            var chosen = shelf == Shelf.Films ? plugin.Configuration.PeersFilmsLibrary : plugin.Configuration.PeersSeriesLibrary;
+            var infos = libraries.Select(d => new Placement.LibraryInfo(d.Id, d.Name, d.Kind, d.Ours));
+            if (Placement.Choose(infos, kind, IdOf(chosen), l => Ready(l.Id)) is { } pick && Ready(pick.Id))
+            {
+                return pick.Id;
+            }
+
+            // None of the owner's ready (no folder to put them in): the
+            // plugin's own, else waiting for the operator's choice (null),
+            // never a library they can't go into.
             var dir = FolderOf(plugin.DataFolderPath, shelf);
-            if (target.Ours || _library.GetVirtualFolders().FirstOrDefault(f => (f.Locations ?? []).Any(l => SamePath(l, dir))) is not { } old)
+            return libraries.FirstOrDefault(d => d.Ours && d.Takes(shelf) && d.Locations.Any(l => SamePath(l, dir)))?.Id;
+        }
+
+        bool Ready(string id) => libraries.FirstOrDefault(d => d.Id == id)?.Folder is not null;
+        var films = Before(Shelf.Films);
+        var series = Before(Shelf.Series);
+
+        // The servers whose libraries were read only as the operator
+        // picked (wants.json); the others', all.
+        var some = new HashSet<string>(StringComparer.Ordinal);
+        var wantsFile = Path.Combine(plugin.DataFolderPath, "wants.json");
+        try
+        {
+            if (File.Exists(wantsFile))
+            {
+                some.UnionWith(JsonSerializer.Deserialize<List<string>>(File.ReadAllBytes(wantsFile)) ?? []);
+            }
+        }
+        catch (JsonException e)
+        {
+            _log.LogWarning(e, "MSFP: wants.json couldn't be read; every library read counts as shown");
+        }
+
+        var shown = new Dictionary<(string Peer, string Library), bool>();
+        var paired = new List<string>();
+        foreach (var p in await engine.PeersAsync(ct).ConfigureAwait(false))
+        {
+            if (p.State != PeerState.Paired)
             {
                 continue;
             }
 
-            // The owner's own folder added to it (another location), or a
-            // file of theirs in it: the library is theirs too, kept.
-            if ((old.Locations ?? []).Any(l => !SamePath(l, dir)))
+            paired.Add(p.Id);
+            foreach (var l in await engine.WantsAsync(p.Id, ct).ConfigureAwait(false))
+            {
+                if (!l.Gone)
+                {
+                    shown[(p.Id, l.Id)] = shown.GetValueOrDefault((p.Id, l.Id)) || (p.Individual && (!some.Contains(p.Id) || l.Wanted));
+                }
+            }
+        }
+
+        foreach (var g in await engine.GroupsAsync(ct).ConfigureAwait(false))
+        {
+            GroupShowsView view;
+            try
+            {
+                view = await engine.GroupShowsAsync(g.Id, ct).ConfigureAwait(false);
+            }
+            catch (MsfpException)
             {
                 continue;
             }
 
-            var under = _library.FindByPath(dir, true) is Folder folder
+            foreach (var m in view.Members.Where(m => m.Peer.Length > 0))
+            {
+                foreach (var l in m.Libraries)
+                {
+                    shown[(m.Peer, l.Id)] = shown.GetValueOrDefault((m.Peer, l.Id)) || l.Shown;
+                }
+            }
+
+            if (view.Members.Any(m => m.Libraries.Any(l => !l.Shown)))
+            {
+                await engine.SetGroupShowsAsync(g.Id, [], ct).ConfigureAwait(false);
+            }
+        }
+
+        _destinations.Set(shown.Select(x => new LibraryDestination
+        {
+            Peer = x.Key.Peer,
+            Library = x.Key.Library,
+            Films = x.Value ? films : string.Empty,
+            Series = x.Value ? series : string.Empty,
+        }));
+        foreach (var file in new[] { wantsFile, Path.Combine(PairedFolder(plugin.DataFolderPath), "libraries.json") })
+        {
+            File.Delete(file);
+        }
+
+        _log.LogInformation("MSFP: each paired server's library now has its own destination: {Count} set as before the update", shown.Count);
+        foreach (var peer in paired)
+        {
+            _wants.Apply(peer);
+        }
+    }
+
+    // The plugin uninstalled: its libraries, the paired servers' titles out
+    // of them. One holding a folder or a file of the owner's stays: theirs
+    // too. Until then a library the plugin made stays, chosen or not, until
+    // its operator removes it.
+    private async Task RemoveLibrariesAsync(Plugin plugin)
+    {
+        var removals = new List<(VirtualFolderInfo Library, string Dir)>();
+        foreach (var f in _library.GetVirtualFolders().Where(IsOurs))
+        {
+            var dirs = (f.Locations ?? []).ToList();
+            if (dirs.Count != 1 || !Under(dirs[0], PairedFolder(plugin.DataFolderPath)))
+            {
+                continue;
+            }
+
+            var under = _library.FindByPath(dirs[0], true) is Folder folder
                 ? _library.GetItemList(new InternalItemsQuery { AncestorIds = [folder.Id], Recursive = true })
                 : [];
             if (under.Any(PairedSources.IsStandIn) || under.Any(i => i.IsFileProtocol && !string.IsNullOrEmpty(i.Path)))
@@ -905,31 +1185,16 @@ public sealed class StandIns : IHostedService, IDisposable
                 continue;
             }
 
-            removals.Add((shelf, target, dir, old));
+            removals.Add((f, dirs[0]));
         }
 
         // Jellyfin's refresh after the last only: two at once both redraw
         // the libraries' collage, and one fails on the other's file.
         for (var i = 0; i < removals.Count; i++)
         {
-            var (shelf, target, dir, old) = removals[i];
-
-            // Not "made" first: a restart in between then leaves a library
-            // removed at the next pass, never one taken for removed by its
-            // owner.
-            var made = Made();
-            if (shelf == Shelf.Films)
-            {
-                made.Films = false;
-            }
-            else
-            {
-                made.Series = false;
-            }
-
-            SaveMade(made);
-            _log.LogInformation("MSFP: library {Name} removed, the paired servers' titles being in {Target} now", old.Name, target.Name);
-            await _library.RemoveVirtualFolder(old.Name, i == removals.Count - 1).ConfigureAwait(false);
+            var (library, dir) = removals[i];
+            _log.LogInformation("MSFP: library {Name} removed, the plugin being uninstalled", library.Name);
+            await _library.RemoveVirtualFolder(library.Name, i == removals.Count - 1).ConfigureAwait(false);
             try
             {
                 Directory.Delete(dir, true);
@@ -941,67 +1206,21 @@ public sealed class StandIns : IHostedService, IDisposable
         }
     }
 
-    // A library of the plugin's, when this server has none of that kind:
-    // found by its folder, made when it never was; one its owner removed
-    // isn't made again (the page offers to).
-    private (Folder? Folder, string Status, string Name) Library(Plugin plugin, Shelf shelf)
-    {
-        var dir = FolderOf(plugin.DataFolderPath, shelf);
-        Directory.CreateDirectory(dir);
-        var readme = Path.Combine(dir, "README.txt");
-        if (!File.Exists(readme))
-        {
-            File.WriteAllText(readme, "Titles from the servers this one is paired with (MSFP Federation plugin). Kept by the plugin: nothing to put here.\n");
-        }
-
-        var existing = _library.GetVirtualFolders().FirstOrDefault(f => (f.Locations ?? []).Any(l => SamePath(l, dir)));
-        var made = Made();
-        if (existing is null)
-        {
-            if (shelf == Shelf.Films ? made.Films : made.Series)
-            {
-                return (null, "removed", string.Empty);
-            }
-
-            var name = Names.Of(shelf, _server.Configuration.UICulture);
-            var options = new LibraryOptions
-            {
-                PathInfos = [new MediaPathInfo(dir)],
-                EnableRealtimeMonitor = false,
-                EnableTrickplayImageExtraction = false,
-                ExtractTrickplayImagesDuringLibraryScan = false,
-                EnableChapterImageExtraction = false,
-                ExtractChapterImagesDuringLibraryScan = false,
-                SaveLocalMetadata = false,
-                PreferredMetadataLanguage = _server.Configuration.PreferredMetadataLanguage,
-                MetadataCountryCode = _server.Configuration.MetadataCountryCode,
-            };
-            _library.AddVirtualFolder(name, shelf == Shelf.Films ? CollectionTypeOptions.movies : CollectionTypeOptions.tvshows, options, true).GetAwaiter().GetResult();
-            if (shelf == Shelf.Films)
-            {
-                made.Films = true;
-            }
-            else
-            {
-                made.Series = true;
-            }
-
-            SaveMade(made);
-            _log.LogInformation("MSFP: library {Name} made for the paired servers' titles", name);
-            return (null, "making", name);
-        }
-
-        // Its folder's item comes with the library's first scan.
-        return _library.FindByPath(dir, true) is Folder folder ? (folder, "ready", existing.Name ?? string.Empty) : (null, "making", existing.Name ?? string.Empty);
-    }
-
-    private async Task<int> KeepFilmsAsync(Folder library, Wanted wanted, Pass pass, CancellationToken ct)
+    private async Task<int> KeepFilmsAsync(List<Part> parts, Pass pass, CancellationToken ct)
     {
         var existing = Existing([BaseItemKind.Movie]);
         var created = new List<Guid>();
-        foreach (var f in wanted.Films.Values)
+        var kept = 0;
+        foreach (var (target, f) in parts.SelectMany(p => p.Wanted.Films.Values.Select(f => (p.Library.Folder, f))))
         {
             var path = f.Path;
+            if (target is not { } library)
+            {
+                // No library to add to or move into: kept as it is.
+                existing.Remove(path);
+                continue;
+            }
+
             var date = pass.Seen.Of(path, f.Copy.Holders.Select(h => h.Peer), pass.Now);
             if (!existing.Remove(path, out var item))
             {
@@ -1040,18 +1259,19 @@ public sealed class StandIns : IHostedService, IDisposable
             }
 
             await DescribeAsync(item, library, f.Copy, date, f.Local, ct).ConfigureAwait(false);
+            kept++;
         }
 
         await RemoveAsync(existing.Values, ct).ConfigureAwait(false);
         Refresh(created);
-        return wanted.Films.Count;
+        return kept;
     }
 
-    private async Task<(int Series, int Episodes)> KeepSeriesAsync(Folder library, Wanted wanted, Pass pass, CancellationToken ct)
+    private async Task<(int Series, int Episodes)> KeepSeriesAsync(List<Part> parts, Pass pass, CancellationToken ct)
     {
         var existing = Existing([BaseItemKind.Series, BaseItemKind.Season, BaseItemKind.Episode]);
-        var owned = OwnedSeries();
         var created = new List<Guid>();
+        var seriesKept = 0;
 
         // The owner's series Jellyfin is to make a season in, or to drop one
         // of its own from, at its next refresh of the series.
@@ -1059,12 +1279,14 @@ public sealed class StandIns : IHostedService, IDisposable
         var episodes = 0;
         try
         {
-            foreach (var w in wanted.Series.Values)
+            foreach (var (library, owned, w) in parts.SelectMany(p => p.Wanted.Series.Values.Select(w => (p.Library.Folder, p.Owned, w))))
             {
                 if (w.Episodes.Count == 0)
                 {
                     continue;
                 }
+
+                seriesKept++;
 
                 // The owner's series of that show, when there is one: the
                 // episodes go into it. A stand-in series of the same show (an
@@ -1072,7 +1294,20 @@ public sealed class StandIns : IHostedService, IDisposable
                 // in `existing`, removed at the end once its seasons and
                 // episodes are out of it.
                 var own = w.Local is null ? Placement.SeriesFor(w.Tmdb, w.Tvdb, owned) : null;
-                var series = own ?? await KeepStandInSeriesAsync(library, w, existing, pass, created, ct).ConfigureAwait(false);
+                if (own is null && library is null)
+                {
+                    // No library to make its series in: what it has kept as it is.
+                    existing.Remove(w.Path);
+                    foreach (var (path, e) in w.Episodes)
+                    {
+                        existing.Remove(path);
+                        existing.Remove(Wanted.SeasonPath(w.Path, e.Season));
+                    }
+
+                    continue;
+                }
+
+                var series = own ?? await KeepStandInSeriesAsync(library!, w, existing, pass, created, ct).ConfigureAwait(false);
                 List<Placement.SeasonInfo> ownSeasons = own is null ? [] : SeasonsOf(own);
                 HashSet<int> held = own is null ? [] : HeldSeasons(own);
 
@@ -1179,7 +1414,7 @@ public sealed class StandIns : IHostedService, IDisposable
             }
         }
 
-        return (wanted.Series.Values.Count(s => s.Episodes.Count > 0), episodes);
+        return (seriesKept, episodes);
     }
 
     // Before a stand-in series or season goes: Jellyfin deletes with an item
@@ -1464,13 +1699,20 @@ public sealed class StandIns : IHostedService, IDisposable
     // server's series is matched by (the plugin's identity's TMDB title, as
     // Held() takes it, else Jellyfin's) and how many of the owner's
     // episodes each holds.
-    private List<(Series Series, long Tmdb, long Tvdb, int Episodes)> OwnedSeries()
+    private List<(Series Series, long Tmdb, long Tvdb, int Episodes)> OwnedSeries(Destination? within)
     {
+        if (within is { Folders.Count: 0 })
+        {
+            return [];
+        }
+
+        var ancestors = AncestorsOf(within);
         var counts = _library.GetItemList(new InternalItemsQuery
         {
             IncludeItemTypes = [BaseItemKind.Episode],
             Recursive = true,
             IsVirtualItem = false,
+            AncestorIds = ancestors,
         }).Where(i => !PairedSources.IsStandIn(i)).OfType<Episode>().GroupBy(e => e.SeriesId).ToDictionary(g => g.Key, g => g.Count());
         var identities = _identifier.Identities;
         var owned = new List<(Series, long, long, int)>();
@@ -1479,6 +1721,7 @@ public sealed class StandIns : IHostedService, IDisposable
             IncludeItemTypes = [BaseItemKind.Series],
             Recursive = true,
             IsVirtualItem = false,
+            AncestorIds = ancestors,
         }))
         {
             if (item is not Series s || PairedSources.IsStandIn(s))
@@ -1498,6 +1741,9 @@ public sealed class StandIns : IHostedService, IDisposable
     }
 
     // An owner's series' seasons, the plugin's included.
+    // A library's folders' items, to find what is under it (none: anywhere).
+    private static Guid[] AncestorsOf(Destination? within) => within is null ? [] : within.Folders.Select(f => f.Id).ToArray();
+
     private List<Placement.SeasonInfo> SeasonsOf(Series series) =>
         _library.GetItemList(new InternalItemsQuery { ParentId = series.Id, IncludeItemTypes = [BaseItemKind.Season] })
             .OfType<Season>()
@@ -2176,53 +2422,16 @@ public sealed class StandIns : IHostedService, IDisposable
     private static bool SamePath(string a, string b) =>
         string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.Ordinal);
 
-    // Which libraries the plugin made, in its data folder: one its owner
-    // removed stays removed.
-    private sealed class MadeLibraries
-    {
-        public bool Films { get; set; }
-
-        public bool Series { get; set; }
-    }
-
-    private static string MadePath() => Path.Combine(Plugin.Instance!.DataFolderPath, "paired", "libraries.json");
-
-    private static MadeLibraries Made()
-    {
-        try
-        {
-            return File.Exists(MadePath()) ? JsonSerializer.Deserialize<MadeLibraries>(File.ReadAllBytes(MadePath())) ?? new() : new();
-        }
-        catch (JsonException)
-        {
-            return new();
-        }
-    }
-
-    private static void SaveMade(MadeLibraries made)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(MadePath())!);
-        File.WriteAllBytes(MadePath(), JsonSerializer.SerializeToUtf8Bytes(made));
-    }
+    // Whether a path is in a folder right under this one.
+    private static bool Under(string path, string dir) =>
+        Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path)) is { } parent && SamePath(parent, dir);
 }
 
 /// <summary>The paired servers' titles here, for the page.</summary>
 public sealed class StandInStatus
 {
-    /// <summary>"ready", "making" (until its first scan), "removed" (one of the plugin's, by its owner), or "" before the first pass.</summary>
-    public string Films { get; set; } = string.Empty;
-
-    public string Series { get; set; } = string.Empty;
-
-    public string FilmsName { get; set; } = string.Empty;
-
-    public string SeriesName { get; set; } = string.Empty;
-
-    /// <summary>Whether the films go into a library of the plugin's own (this server has no films library).</summary>
-    public bool FilmsOurs { get; set; }
-
-    /// <summary>Whether the series go into a library of the plugin's own (this server has no series library).</summary>
-    public bool SeriesOurs { get; set; }
+    /// <summary>Each paired server's libraries waiting for the operator's choice, by name.</summary>
+    public Dictionary<string, List<string>> Waiting { get; set; } = new(StringComparer.Ordinal);
 
     public int FilmCount { get; set; }
 

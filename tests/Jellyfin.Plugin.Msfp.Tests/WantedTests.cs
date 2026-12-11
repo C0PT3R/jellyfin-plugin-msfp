@@ -205,11 +205,4 @@ public class WantedTests
         Assert.Equal("msfp://paired/series/tmdb/1920/s0", Wanted.SeasonPath(Wanted.PathOf(Wanted.SeriesKey(1920)), 0));
         Assert.Equal("msfp://paired/local/p1/series/local/X/s2", Wanted.SeasonPath(Wanted.LocalPath("p1", "series/local/X"), 2));
     }
-
-    [Fact]
-    public void LibraryNamesInTheServersLanguage()
-    {
-        Assert.Equal("Séries des serveurs associés", Names.Of(StandIns.Shelf.Series, "fr-CA"));
-        Assert.Equal("Films from paired servers", Names.Of(StandIns.Shelf.Films, "ja"));
-    }
 }

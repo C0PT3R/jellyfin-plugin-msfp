@@ -39,6 +39,7 @@ public sealed class EngineHost : IHostedService, IDisposable
     private JsonFileStore? _store;
     private MsfpEngine? _engine;
     private CancellationTokenSource? _running;
+    private string? _openedWith;
 
     // Set once Jellyfin stops the plugin: no engine opens after that (a
     // settings change still waiting for the lock would open one nothing
@@ -143,6 +144,15 @@ public sealed class EngineHost : IHostedService, IDisposable
 
     private void Reopen(object? sender, BasePluginConfiguration e)
     {
+        // Only a change to what the engine was opened with opens it again:
+        // the other settings are read where they're used, and a new engine
+        // ends every playback running (2026-12-11 review).
+        if (e is PluginConfiguration config && Engine is not null && SettingsKey(config) == Volatile.Read(ref _openedWith))
+        {
+            Changes.Bump();
+            return;
+        }
+
         _ = Task.Run(async () =>
         {
             try
@@ -170,6 +180,7 @@ public sealed class EngineHost : IHostedService, IDisposable
 
             var plugin = Plugin.Instance ?? throw new InvalidOperationException("the MSFP plugin isn't loaded");
             var config = plugin.Configuration;
+            Volatile.Write(ref _openedWith, SettingsKey(config));
             Prefix = PrefixOf(_server.GetNetworkConfiguration().BaseUrl);
             if (_store is null)
             {
@@ -258,6 +269,15 @@ public sealed class EngineHost : IHostedService, IDisposable
         return count;
     }
 
+    /// <summary>The settings <see cref="Settings"/> gives the engine, as one value to compare.</summary>
+    internal static string SettingsKey(PluginConfiguration config) => string.Join(
+        '\n',
+        (config.Address ?? string.Empty).Trim().TrimEnd('/'),
+        (config.ServerName ?? string.Empty).Trim(),
+        (config.CertificatePins ?? string.Empty).Trim(),
+        config.AllowLoopback ? "1" : "0",
+        config.Discovery ? "1" : "0");
+
     private MsfpConfig Settings(PluginConfiguration config, string address, JsonFileStore store)
     {
         var name = (config.ServerName ?? string.Empty).Trim();
@@ -320,6 +340,10 @@ public sealed class EngineHost : IHostedService, IDisposable
         }
 
         engine?.Dispose();
+        if (engine is not null)
+        {
+            await _playback.EndAllAsync().ConfigureAwait(false);
+        }
     }
 
     /// <summary>

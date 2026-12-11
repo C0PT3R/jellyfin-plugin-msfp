@@ -109,15 +109,15 @@ Pairing codes are single-use and normally expire after one day. You can change t
 Once paired, click **Manage…** on the other server's entry to configure sharing:
 
 - **You share with it:** Choose which of your libraries the other server can access. Nothing is shared by default.
-- **You show on your server:** Choose which of its libraries appear in your Jellyfin. All libraries are shown by default, including new ones.
+- **You show on your server:** Each of its libraries, with how many films and series it holds, and where each kind goes: one of your libraries, one made by the plugin, a new library (made at once, under the name you give it), or not shown. A library you haven't chosen for yet is marked *New · waiting for your choice*, and nothing of it is shown until you choose; the server's row says so too. A library you can choose has a folder: an empty one is listed greyed until you add a file to it.
 - **Trusted for users with a parental limit:** Off by default: users with a maximum parental rating see nothing this server holds. On, they see its titles that have a rating within their limit; a title with no rating yet stays hidden from them. A group's **Settings…** has the same switch for all the servers it pairs you with.
 - **What its viewers may use here:** Configure simultaneous streams, transcoding sessions and bitrate limits. The defaults are 2 streams, 1 transcode and no bitrate cap. Downloads and scans are off (0) unless you allow some.
 
-Your friend's titles should now appear among your own: their films in your films library, their series in your series library, and their episodes of a series you have in that series. If you have several films or series libraries, choose which one receives them under **Their titles on your server** (by default the first one Jellyfin has made: a library whose folders are all empty is passed over). Your users see them as they see that library: no permission to change.
+Once you've chosen, your friend's titles appear among your own, in the libraries you chose, and their episodes of a series you have in that series. Your users see them as they see the library they go into: who has access to it sees them, within their parental controls. When you make a new library, the window names the users who can't access all libraries; give them access to it in their Jellyfin library permissions.
+
+A title several of their libraries hold (or one you already have) is shown **only once** by default: in the first library it goes into, yours before the plugin's, and not at all if you have it. Under **Their titles on your server**, you can have it shown in each library it goes into instead; a user who sees two of those libraries then finds it twice, each with its own watched state.
 
 **What each server provides** is listed there too, for you alone: on your users' screens, their titles look like your own.
-
-A server with no films library (or no series library) gets one made by the plugin for that kind, "Films from paired servers" or "Series from paired servers"; for users who can't access all libraries, grant access to it in their Jellyfin library permissions.
 
 ### 4. Create a group (optional)
 
@@ -127,7 +127,7 @@ Under **Groups**, click **Create a group**. You become its owner.
 
 - **Invite…** generates an invitation code for the group. A server that uses it waits for you to accept it, as with any code; once accepted, it's a member.
 - The new member then asks every other member to pair. Each member answers with **Answer…** or **Open…**: **Pair** or **Refuse**. No fingerprint to compare: the group vouches for its members.
-- **Settings…** configures which libraries you share with the group, one pool of streams and transcodes for all its members together, and whether your server automatically accepts new members.
+- **Settings…** configures which libraries you share with the group, where each member's libraries go on your server (as in a server's window), one pool of streams and transcodes for all its members together, and whether your server automatically accepts new members.
 
 Group owners can appoint administrators, designate an heir, manage membership and settings, transfer ownership or dissolve the group.
 
