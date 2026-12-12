@@ -23,7 +23,7 @@ assumed.
 since 0.11.0; a server on the draft before it, this plugin 0.10 and
 earlier, can't be read until it updates, and its pairing is kept), and
 since 0.12.0 on MSFP Media version 0 as MSFP carries
-it (proposal 19; msfp-dotnet 0.11.0-preview in 0.12.0; servers on 0.11.x stay
+it (proposal 19; msfp-dotnet 0.11.0-preview in 0.12.0 and 0.13.0; servers on 0.11.x stay
 paired but don't understand this one on every point).
 Built: pairing from the plugin's page (make a code, use one, accept,
 check, end, confirm a peer's new key), groups, this server's key changes
@@ -33,8 +33,10 @@ copies described by their facts, and playback both ways: peers' viewers
 playing this server's films, episodes and extras (the delivery the
 engine decides, made exactly or refused), and this server's viewers
 playing peers' titles as Jellyfin items. The operator picks, per peer
-and per group, which Jellyfin libraries are offered, and which of a
-peer's are read (by default all, those it adds later too). Paired peers'
+and per group, which Jellyfin libraries are offered, and where each kind
+of a peer's libraries goes (one of its own libraries, one the plugin
+makes, or not shown; since 0.13.0, a new library waits for that choice,
+and every library offered is read). Paired peers'
 catalogs are read every 30 minutes and kept in the plugin's storage,
 where the plugin's page shows them. Music isn't shared (the parts spoken
 are catalog, playback, media, video and groups).
