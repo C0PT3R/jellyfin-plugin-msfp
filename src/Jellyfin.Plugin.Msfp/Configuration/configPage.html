@@ -9,106 +9,157 @@
         <div data-role="content">
             <div class="content-primary">
                 <style>
-                    #MsfpConfigPage .msfpTabs { margin: 0 0 1.5em; border-bottom: 1px solid rgba(128, 128, 128, 0.3); }
-                    #MsfpConfigPage .msfpTabs .emby-tabs-slider { display: flex; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
-                    @media (max-width: 40em) { #MsfpConfigPage .msfpTabs .emby-tab-button { padding-left: 0.8em; padding-right: 0.8em; } }
-                    #MsfpConfigPage .msfpPanel { max-width: 54em; }
+                    /* One look for the whole page: surfaces, rows, tags, windows. */
+                    #MsfpConfigPage { --msfp-accent: #00a4dc; --msfp-line: rgba(128, 128, 128, 0.22); --msfp-surface: rgba(128, 128, 128, 0.08); --msfp-surface-hover: rgba(128, 128, 128, 0.14); --msfp-ok: #4caf50; --msfp-warn: #ffb020; --msfp-err: #ef5350; }
+                    #MsfpConfigPage .msfpPanel { max-width: 60em; }
                     #MsfpConfigPage .msfpPanel[hidden] { display: none; }
-                    #MsfpConfigPage .msfpNotice { padding: 0.8em 1em; margin: 0 0 1.5em; border-radius: 0.3em; background: rgba(0, 164, 220, 0.15); border-left: 0.25em solid #00a4dc; }
+                    #MsfpConfigPage .msfpMono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+                    /* Header: the name, federation's state, the tabs. */
+                    #MsfpConfigPage .msfpHeader { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6em 1.2em; margin: 0 0 0.6em; }
+                    #MsfpConfigPage .msfpHeader h2 { margin: 0; }
+                    #MsfpConfigPage .msfpStatus { display: inline-flex; align-items: center; gap: 0.5em; padding: 0.3em 0.9em; border-radius: 2em; background: var(--msfp-surface); font-size: 0.9em; }
+                    #MsfpConfigPage .msfpStatus:empty { display: none; }
+                    #MsfpConfigPage .msfpDot { width: 0.6em; height: 0.6em; border-radius: 50%; background: var(--msfp-ok); box-shadow: 0 0 0 0.2em rgba(76, 175, 80, 0.25); flex: none; }
+                    #MsfpConfigPage .msfpDot.msfpOff { background: var(--msfp-err); box-shadow: 0 0 0 0.2em rgba(239, 83, 80, 0.25); }
+                    #MsfpConfigPage .msfpTabs { margin: 0 0 1.5em; border-bottom: 1px solid var(--msfp-line); }
+                    #MsfpConfigPage .msfpTabs .emby-tabs-slider { display: flex; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+                    #MsfpConfigPage .msfpTabs .emby-tab-button { opacity: 0.65; }
+                    #MsfpConfigPage .msfpTabs .emby-tab-button-active { opacity: 1; box-shadow: inset 0 -0.18em 0 var(--msfp-accent); }
+                    #MsfpConfigPage .msfpCount { display: inline-block; min-width: 1.4em; padding: 0 0.4em; margin-left: 0.4em; border-radius: 1em; background: var(--msfp-warn); color: #000; font-size: 0.75em; font-weight: 700; line-height: 1.5em; }
+                    @media (max-width: 40em) { #MsfpConfigPage .msfpTabs .emby-tab-button { padding-left: 0.8em; padding-right: 0.8em; } }
+                    #MsfpConfigPage .msfpNotice { padding: 0.8em 1em; margin: 0 0 1.5em; border-radius: 0.5em; background: rgba(255, 176, 32, 0.12); border-left: 0.25em solid var(--msfp-warn); }
                     #MsfpConfigPage .msfpNotice:empty { display: none; }
-                    #MsfpConfigPage .msfpCard { padding: 1em 1.2em; margin: 0 0 1em; border-radius: 0.3em; background: rgba(128, 128, 128, 0.1); }
-                    #MsfpConfigPage .msfpCard h3 { margin: 0 0 0.4em; }
-                    #MsfpConfigPage .msfpCard .fieldDescription { margin: 0.2em 0; }
-                    #MsfpConfigPage .msfpActions { display: flex; flex-wrap: wrap; gap: 0.5em; margin-top: 0.8em; }
-                    #MsfpConfigPage .msfpActions .emby-button { margin: 0; }
-                    #MsfpConfigPage .msfpFacts { display: grid; grid-template-columns: max-content 1fr; gap: 0.4em 1.5em; margin: 0 0 1em; }
-                    #MsfpConfigPage .msfpFacts dt { opacity: 0.7; }
-                    #MsfpConfigPage .msfpFacts dd { margin: 0; overflow-wrap: anywhere; }
-                    #MsfpConfigPage .msfpMono { font-family: monospace; }
-                    #MsfpConfigPage details.msfpAdvanced { margin: 1.5em 0; }
-                    #MsfpConfigPage details.msfpAdvanced summary { cursor: pointer; font-size: 1.1em; padding: 0.5em 0; }
-                    #MsfpConfigPage .msfpDanger { margin-top: 2em; padding-top: 1em; border-top: 1px solid rgba(128, 128, 128, 0.3); }
-                    #MsfpConfigPage .msfpSaveBar { margin-top: 2em; }
-                    #MsfpConfigPage dialog .emby-button { margin: 0; }
-                    #MsfpConfigPage .msfpDialog { padding: 0; overflow: hidden; width: 34em; max-width: calc(100vw - 2em); max-height: calc(100vh - 4em); box-shadow: 0 0.5em 2em rgba(0, 0, 0, 0.6); }
-                    #MsfpConfigPage .msfpDialog[open] { display: flex; flex-direction: column; }
-                    #MsfpConfigPage .msfpDialogWide { width: 60em; }
-                    #MsfpConfigPage .msfpDialog::backdrop { background: rgba(0, 0, 0, 0.6); }
-                    #MsfpConfigPage .msfpDialogHead { flex: none; padding: 1.2em 1.5em 0.8em; border-bottom: 1px solid rgba(128, 128, 128, 0.25); }
-                    #MsfpConfigPage .msfpDialogHead h3 { margin: 0 0 0.3em; }
-                    #MsfpConfigPage .msfpDialogBody { padding: 1em 1.5em; overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0; }
-                    #MsfpConfigPage .msfpDialogFoot { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5em; padding: 0.8em 1.5em 1.2em; border-top: 1px solid rgba(128, 128, 128, 0.25); }
-                    #MsfpConfigPage .msfpFootSpacer { flex: 1 1 auto; }
-                    #MsfpConfigPage .msfpDialogLabel { opacity: 0.7; margin: 0.5em 0; }
-                    #MsfpConfigPage .msfpChoices .checkboxContainer, #MsfpConfigPage .msfpChoices .radio-label-block { margin: 0 0 0.6em; }
-                    #MsfpConfigPage .msfpChoices .radio-label-block { display: flex; align-items: baseline; gap: 0.6em; cursor: pointer; }
-                    #MsfpConfigPage .msfpChoices input[type=radio] { accent-color: #00a4dc; flex: none; }
-                    #MsfpConfigPage .msfpChoices a { color: inherit; opacity: 0.7; margin-left: 0.5em; }
-                    #MsfpConfigPage .msfpReasons { margin: 0 0 1em; padding-left: 1.2em; }
-                    #MsfpConfigPage .msfpReasons:empty { display: none; }
-                    #MsfpConfigPage .msfpProblem { color: #ff6b6b; margin-top: 0.5em; }
-                    #MsfpConfigPage .msfpProblem:empty { display: none; }
-                    #MsfpConfigPage .msfpTable { width: 100%; border-collapse: collapse; font-size: 0.9em; }
-                    #MsfpConfigPage .msfpTable th { text-align: left; opacity: 0.7; font-weight: normal; position: sticky; top: -1em; background: inherit; }
-                    #MsfpConfigPage .msfpTable th, #MsfpConfigPage .msfpTable td { padding: 0.35em 1em 0.35em 0; border-bottom: 1px solid rgba(128, 128, 128, 0.15); }
-                    #MsfpConfigPage .msfpTable td:first-child { font-family: monospace; }
-                    #MsfpConfigPage .msfpRows { width: 100%; border-collapse: collapse; }
-                    #MsfpConfigPage .msfpRows td { padding: 0.6em 1em 0.6em 0; border-bottom: 1px solid rgba(128, 128, 128, 0.15); vertical-align: top; }
-                    #MsfpConfigPage .msfpRows td:last-child { padding-right: 0; }
-                    #MsfpConfigPage .msfpRows .msfpActions { margin-top: 0.4em; }
-                    #MsfpConfigPage .msfpRows .emby-button { font-size: 0.85em; padding: 0.3em 0.8em; }
-                    #MsfpConfigPage .msfpBadge { display: inline-block; font-size: 0.8em; padding: 0.05em 0.5em; margin-left: 0.4em; border-radius: 1em; background: rgba(0, 164, 220, 0.25); }
-                    #MsfpConfigPage .msfpBadge.msfpWarn { background: rgba(255, 170, 0, 0.3); }
-                    #MsfpConfigPage .msfpSection { margin: 1.2em 0 0.4em; opacity: 0.8; }
-                    #MsfpConfigPage .msfpStack { display: flex; flex-direction: column; gap: 0.5em; }
-                
-                    /* Lists: one row per server, group, code or title. */
+
+                    /* Messages: a toast, above the windows too. */
+                    .msfpToast { position: fixed; inset: auto auto 1.5em 50%; transform: translateX(-50%); margin: 0; max-width: min(36em, calc(100vw - 2em)); padding: 0.8em 1.2em; border: 0; border-radius: 0.5em; background: #2b2b2b; color: #fff; box-shadow: 0 0.4em 1.5em rgba(0, 0, 0, 0.5); border-left: 0.3em solid #00a4dc; z-index: 10000; }
+                    .msfpToast.msfpToastErr { border-left-color: #ef5350; }
+                    .msfpToast:empty, .msfpToast[hidden] { display: none; }
+
+                    /* Sections and their headings: one style on the page, one in windows. */
                     #MsfpConfigPage .msfpBar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6em; margin: 0 0 1em; }
                     #MsfpConfigPage .msfpBar .emby-button { margin: 0; }
                     #MsfpConfigPage .msfpBar .msfpLead { flex: 1 1 20em; opacity: 0.75; }
-                    #MsfpConfigPage .msfpList { border: 1px solid rgba(128, 128, 128, 0.25); border-radius: 0.4em; margin: 0 0 1.5em; }
+                    #MsfpConfigPage .msfpHeading { display: flex; align-items: baseline; gap: 0.6em; margin: 2em 0 0.6em; }
+                    #MsfpConfigPage .msfpHeading h3 { margin: 0; font-size: 1.15em; }
+                    #MsfpConfigPage .msfpSectionTitle { font-weight: 600; font-size: 1.05em; margin: 1.6em 0 0.4em; padding-top: 1.2em; border-top: 1px solid var(--msfp-line); }
+                    #MsfpConfigPage .msfpSectionTitle:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+                    #MsfpConfigPage .msfpSubTitle { font-weight: 600; margin: 1em 0 0.2em; }
+                    #MsfpConfigPage #MsfpManageGroupNote:empty { display: none; }
+                    #MsfpConfigPage #MsfpManageGroupNote:empty + .msfpSectionTitle { margin-top: 0; padding-top: 0; border-top: 0; }
+                    #MsfpConfigPage .msfpActions { display: flex; flex-wrap: wrap; gap: 0.5em; margin-top: 0.8em; }
+                    #MsfpConfigPage .msfpActions .emby-button { margin: 0; }
+                    #MsfpConfigPage .msfpStack { display: flex; flex-direction: column; gap: 0.5em; }
+                    #MsfpConfigPage .msfpStack .emby-button { margin: 0; }
+                    #MsfpConfigPage details.msfpFold { margin: 1.5em 0; }
+                    #MsfpConfigPage details.msfpFold > summary { cursor: pointer; font-size: 1.05em; padding: 0.5em 0; opacity: 0.85; }
+                    #MsfpConfigPage details.msfpFold > summary:hover { opacity: 1; }
+                    #MsfpConfigPage .msfpEmpty { opacity: 0.7; padding: 1.2em; text-align: center; border: 1px dashed var(--msfp-line); border-radius: 0.6em; }
+                    #MsfpConfigPage .msfpEmpty[hidden] { display: none; }
+                    #MsfpConfigPage .msfpSaveBar { margin-top: 2em; }
+
+                    /* Lists: one row per server, group, member, invite or title. */
+                    #MsfpConfigPage .msfpList { display: flex; flex-direction: column; gap: 0.5em; margin: 0 0 1.5em; }
                     #MsfpConfigPage .msfpList:empty { display: none; }
-                    #MsfpConfigPage .msfpItem { display: grid; grid-template-columns: minmax(0, 16em) minmax(0, 1fr) 16em; gap: 0.3em 1.2em; align-items: center; padding: 0.55em 0.9em; border-top: 1px solid rgba(128, 128, 128, 0.15); }
-                    #MsfpConfigPage .msfpItem:first-child { border-top: 0; }
-                    #MsfpConfigPage .msfpItem.msfpFour { grid-template-columns: minmax(0, 15em) minmax(0, 1fr) minmax(0, 13em) 7em; }
-                    #MsfpConfigPage dialog .msfpChoices .checkboxContainer { margin: 0 0 0.1em; }
+                    #MsfpConfigPage .msfpItem { display: grid; grid-template-columns: minmax(0, 17em) minmax(0, 1fr) auto; gap: 0.4em 1.2em; align-items: center; padding: 0.75em 1em; border-radius: 0.6em; background: var(--msfp-surface); transition: background 0.15s; }
+                    #MsfpConfigPage .msfpItem:hover { background: var(--msfp-surface-hover); }
+                    #MsfpConfigPage .msfpItem.msfpFour { grid-template-columns: minmax(0, 15em) minmax(0, 1fr) minmax(0, 13em) auto; }
+                    #MsfpConfigPage .msfpItem.msfpTwo { grid-template-columns: minmax(0, 1fr) auto; }
+                    #MsfpConfigPage .msfpWho { display: flex; align-items: center; gap: 0.8em; min-width: 0; }
+                    #MsfpConfigPage .msfpWho > div { min-width: 0; }
+                    #MsfpConfigPage .msfpAvatar { flex: none; width: 2.4em; height: 2.4em; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.95em; color: #fff; text-transform: uppercase; }
+                    #MsfpConfigPage .msfpAvatar.msfpSquare { border-radius: 0.6em; }
                     #MsfpConfigPage .msfpName { font-weight: 600; overflow-wrap: anywhere; }
                     #MsfpConfigPage .msfpSub { opacity: 0.65; font-size: 0.85em; overflow-wrap: anywhere; }
+                    #MsfpConfigPage .msfpTags { display: flex; flex-wrap: wrap; gap: 0.3em; margin-top: 0.3em; }
+                    #MsfpConfigPage .msfpTags:empty { display: none; }
                     #MsfpConfigPage .msfpCellActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4em; }
-                    #MsfpConfigPage .msfpItem .emby-button { margin: 0; font-size: 0.85em; padding: 0.35em 0.9em; }
-                    #MsfpConfigPage .msfpBadge { display: inline-block; font-size: 0.78em; font-weight: 600; padding: 0.1em 0.6em; margin: 0 0.4em 0 0; border-radius: 1em; white-space: nowrap; background: rgba(128, 128, 128, 0.25); }
-                    #MsfpConfigPage .msfpBadge.msfpOk { background: rgba(76, 175, 80, 0.3); }
-                    #MsfpConfigPage .msfpBadge.msfpWarn { background: rgba(255, 170, 0, 0.35); }
-                    #MsfpConfigPage .msfpBadge.msfpErr { background: rgba(229, 57, 53, 0.4); }
-                    #MsfpConfigPage .msfpBadge.msfpInfo { background: rgba(0, 164, 220, 0.3); }
-                    #MsfpConfigPage .msfpHeading { display: flex; align-items: baseline; gap: 0.6em; margin: 1.5em 0 0.5em; }
-                    #MsfpConfigPage .msfpHeading h3 { margin: 0; }
-                    #MsfpConfigPage .msfpSectionTitle { font-weight: 600; margin: 1.2em 0 0.3em; }
-                    #MsfpConfigPage .msfpSectionTitle:first-child { margin-top: 0; }
-                    #MsfpConfigPage details.msfpFold summary { cursor: pointer; opacity: 0.8; margin: 0.5em 0; }
+                    #MsfpConfigPage .msfpItem .emby-button, #MsfpConfigPage .msfpDestRow .emby-button { margin: 0; font-size: 0.9em; padding: 0.45em 1em; }
+
+                    /* Tags: a state in a word and a colour. */
+                    #MsfpConfigPage .msfpBadge { display: inline-flex; align-items: center; gap: 0.35em; font-size: 0.75em; font-weight: 600; padding: 0.15em 0.65em; border-radius: 1em; white-space: nowrap; background: rgba(128, 128, 128, 0.22); }
+                    #MsfpConfigPage .msfpBadge::before { content: ''; width: 0.5em; height: 0.5em; border-radius: 50%; background: currentColor; opacity: 0.5; }
+                    #MsfpConfigPage .msfpBadge.msfpOk { background: rgba(76, 175, 80, 0.2); color: #8fd694; }
+                    #MsfpConfigPage .msfpBadge.msfpWarn { background: rgba(255, 176, 32, 0.2); color: #ffc65c; }
+                    #MsfpConfigPage .msfpBadge.msfpErr { background: rgba(239, 83, 80, 0.22); color: #ff8a87; }
+                    #MsfpConfigPage .msfpBadge.msfpInfo { background: rgba(0, 164, 220, 0.2); color: #6fcdf0; }
+                    #MsfpConfigPage .msfpBadge.msfpOk::before, #MsfpConfigPage .msfpBadge.msfpWarn::before, #MsfpConfigPage .msfpBadge.msfpErr::before, #MsfpConfigPage .msfpBadge.msfpInfo::before { opacity: 1; }
+                    #MsfpConfigPage .msfpWaitLine { color: #ffc65c; }
+                    /* A light theme: darker words on the tags. */
+                    #MsfpConfigPage.msfpLight .msfpBadge.msfpOk { color: #1e7a2c; }
+                    #MsfpConfigPage.msfpLight .msfpBadge.msfpWarn, #MsfpConfigPage.msfpLight .msfpWaitLine { color: #9a5b00; }
+                    #MsfpConfigPage.msfpLight .msfpBadge.msfpErr { color: #b3261e; }
+                    #MsfpConfigPage.msfpLight .msfpBadge.msfpInfo { color: #00658a; }
+
+                    /* This server: its facts as tiles, the key's danger apart. */
+                    #MsfpConfigPage .msfpTiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(13em, 1fr)); gap: 0.6em; margin: 0 0 1em; }
+                    #MsfpConfigPage .msfpTile { padding: 0.9em 1.1em; border-radius: 0.6em; background: var(--msfp-surface); min-width: 0; }
+                    #MsfpConfigPage .msfpTile.msfpWide { grid-column: 1 / -1; }
+                    #MsfpConfigPage .msfpTileLabel { font-size: 0.8em; opacity: 0.65; margin-bottom: 0.3em; }
+                    #MsfpConfigPage .msfpTileValue { font-size: 1.1em; font-weight: 600; overflow-wrap: anywhere; }
+                    #MsfpConfigPage .msfpFingerprint { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.25em; font-weight: 700; letter-spacing: 0.05em; overflow-wrap: anywhere; }
+                    #MsfpConfigPage .msfpDangerZone { margin-top: 2.5em; padding: 1em 1.2em; border-radius: 0.6em; border: 1px solid rgba(239, 83, 80, 0.4); }
+                    #MsfpConfigPage .msfpDangerZone .emby-button { margin: 0 0 0.5em; }
+
+                    /* Windows. */
+                    #MsfpConfigPage dialog .emby-button { margin: 0; }
+                    #MsfpConfigPage .msfpDialog { padding: 0; overflow: hidden; width: 34em; max-width: calc(100vw - 2em); max-height: calc(100vh - 4em); border: 1px solid var(--msfp-line); border-radius: 0.8em; box-shadow: 0 1em 3em rgba(0, 0, 0, 0.6); }
+                    #MsfpConfigPage .msfpDialog[open] { display: flex; flex-direction: column; }
+                    #MsfpConfigPage .msfpDialogWide { width: 60em; }
+                    #MsfpConfigPage .msfpDialog::backdrop { background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(2px); }
+                    #MsfpConfigPage .msfpDialogHead { flex: none; padding: 1.2em 1.5em 0.9em; border-bottom: 1px solid var(--msfp-line); }
+                    #MsfpConfigPage .msfpDialogHead h3 { margin: 0 0 0.3em; font-size: 1.25em; }
+                    #MsfpConfigPage .msfpDialogBody { padding: 1.2em 1.5em; overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0; }
+                    #MsfpConfigPage .msfpDialogFoot { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5em; padding: 0.9em 1.5em 1.1em; border-top: 1px solid var(--msfp-line); }
+                    #MsfpConfigPage .msfpFootSpacer { flex: 1 1 auto; }
+                    #MsfpConfigPage .msfpAskFingerprint { margin: 1em 0 0.2em; padding: 0.9em 1em; border-radius: 0.5em; background: var(--msfp-surface); text-align: center; }
+                    #MsfpConfigPage .msfpAskFingerprint:empty { display: none; }
+                    #MsfpConfigPage .msfpChoices .checkboxContainer, #MsfpConfigPage .msfpChoices .radio-label-block { margin: 0 0 0.6em; }
+                    #MsfpConfigPage .msfpChoices .radio-label-block { display: flex; align-items: baseline; gap: 0.6em; cursor: pointer; }
+                    #MsfpConfigPage .msfpChoices input[type=radio] { accent-color: var(--msfp-accent); flex: none; }
+                    #MsfpConfigPage .msfpChoices a { color: inherit; opacity: 0.7; margin-left: 0.5em; }
+                    #MsfpConfigPage dialog .msfpChoices .checkboxContainer { margin: 0 0 0.1em; }
+                    #MsfpConfigPage .msfpReasons { margin: 0 0 1em; padding-left: 1.2em; }
+                    #MsfpConfigPage .msfpReasons:empty { display: none; }
+                    #MsfpConfigPage .msfpProblem { color: var(--msfp-err); margin-top: 0.8em; }
+                    #MsfpConfigPage .msfpProblem:empty { display: none; }
+                    #MsfpConfigPage .msfpTable { width: 100%; border-collapse: collapse; font-size: 0.9em; }
+                    #MsfpConfigPage .msfpTable th { text-align: left; opacity: 0.7; font-weight: normal; position: sticky; top: -1.2em; background: inherit; }
+                    #MsfpConfigPage .msfpTable th, #MsfpConfigPage .msfpTable td { padding: 0.4em 1em 0.4em 0; border-bottom: 1px solid var(--msfp-line); }
                     #MsfpConfigPage .msfpFacts2 { display: flex; flex-wrap: wrap; gap: 0.4em; margin: 0 0 1em; }
                     #MsfpConfigPage .msfpFact { background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; cursor: pointer; }
-                    #MsfpConfigPage .msfpFact .msfpBadge { margin: 0; }
                     #MsfpConfigPage .msfpFact:hover .msfpBadge { filter: brightness(1.25); }
                     #MsfpConfigPage .msfpGroupTabs { margin: 0 0 1em; }
-                    #MsfpConfigPage .msfpGroupTabs .emby-tab-button { opacity: 0.6; }
-                    #MsfpConfigPage .msfpGroupTabs .emby-tab-button-active { opacity: 1; box-shadow: inset 0 -0.15em 0 #00a4dc; }
                     /* The group's window keeps its height from tab to tab. */
                     #MsfpConfigPage #MsfpGroupDialog { height: min(42em, calc(100vh - 4em)); }
-                    #MsfpConfigPage .msfpEmpty { opacity: 0.7; padding: 0.8em 0; }
                     #MsfpConfigPage .msfpLimits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 1em; }
                     #MsfpConfigPage .msfpLimitsHead { font-weight: 600; opacity: 0.85; margin: 0.8em 0 0.2em; }
                     #MsfpConfigPage .msfpLimitsHead + .fieldDescription { margin: 0 0 0.6em; }
                     #MsfpConfigPage .msfpLocal { margin: 0.8em 0 0; }
+                    #MsfpConfigPage .msfpSpaced { margin-top: 1.5em; }
+                    #MsfpConfigPage textarea.emby-textarea { width: 100%; box-sizing: border-box; }
+                    #MsfpConfigPage .msfpSpacedBelow { margin-bottom: 1.5em; }
+
                     /* A paired server's libraries, one drop-down per kind each holds. */
-                    #MsfpConfigPage .msfpDestRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 0.5em 1.5em; align-items: start; padding: 0.8em 0; border-top: 1px solid rgba(128, 128, 128, 0.25); }
+                    #MsfpConfigPage .msfpDestRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 0.5em 1.5em; align-items: start; padding: 0.8em 1em; margin: 0 0 0.5em; border-radius: 0.6em; background: var(--msfp-surface); }
                     #MsfpConfigPage .msfpDestRow .msfpBadge { margin-top: 0.4em; }
                     #MsfpConfigPage .msfpDestKinds { display: flex; flex-direction: column; gap: 0.5em; }
                     #MsfpConfigPage .msfpDestKind { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); align-items: center; gap: 0.5em; }
                     #MsfpConfigPage .msfpDestKind select { width: 100%; }
-                    #MsfpConfigPage .msfpWaitLine { color: #ffcf70; }
-                    #MsfpConfigPage fieldset.msfpOnce { border: 1px solid rgba(128, 128, 128, 0.3); border-radius: 0.4em; padding: 0.6em 1em 0.8em; margin: 0 0 1em; }
-                    #MsfpConfigPage fieldset.msfpOnce legend { font-weight: 600; padding: 0 0.4em; }
+
+                    /* Their titles: the counts, the setting, each server's titles. */
+                    #MsfpConfigPage .msfpOnce { display: grid; grid-template-columns: repeat(auto-fit, minmax(16em, 1fr)); gap: 0.6em; margin: 0.6em 0 1em; }
+                    #MsfpConfigPage .msfpOption { display: block; padding: 0.9em 1.1em; border-radius: 0.6em; background: var(--msfp-surface); border: 2px solid transparent; cursor: pointer; }
+                    #MsfpConfigPage .msfpOption:has(input:checked) { border-color: var(--msfp-accent); }
+                    #MsfpConfigPage .msfpOption input { accent-color: var(--msfp-accent); margin: 0 0.5em 0 0; }
+                    #MsfpConfigPage .msfpOption .fieldDescription { margin: 0.4em 0 0 1.6em; }
+                    #MsfpConfigPage details.msfpProvides { border-radius: 0.6em; background: var(--msfp-surface); margin: 0 0 0.5em; }
+                    #MsfpConfigPage details.msfpProvides > summary { cursor: pointer; padding: 0.75em 1em; list-style: none; }
+                    #MsfpConfigPage details.msfpProvides > summary::-webkit-details-marker { display: none; }
+                    #MsfpConfigPage details.msfpProvides[open] > summary { border-bottom: 1px solid var(--msfp-line); }
+                    #MsfpConfigPage .msfpProvidesBody { padding: 0.8em 1em 1em; max-height: 28em; overflow-y: auto; }
+                    #MsfpConfigPage .msfpFilter { width: 100%; box-sizing: border-box; margin: 0 0 0.6em; }
+
                     @media (max-width: 50em) {
                         #MsfpConfigPage .msfpItem, #MsfpConfigPage .msfpItem.msfpFour { grid-template-columns: 1fr; }
                         #MsfpConfigPage .msfpCellActions { justify-content: flex-start; }
@@ -116,97 +167,112 @@
                         #MsfpConfigPage .msfpDestRow { grid-template-columns: 1fr; }
                     }
                 </style>
-                <h2 class="sectionTitle">MSFP Federation</h2>
+                <div class="msfpHeader">
+                    <h2 class="sectionTitle">MSFP Federation</h2>
+                    <span id="MsfpStatus" class="msfpStatus"></span>
+                </div>
                 <div class="emby-tabs msfpTabs" role="tablist">
                     <div class="emby-tabs-slider">
-                        <button is="emby-button" type="button" class="emby-tab-button" data-tab="servers" role="tab"><div class="emby-button-foreground">Individual</div></button>
-                        <button is="emby-button" type="button" class="emby-tab-button" data-tab="groups" role="tab"><div class="emby-button-foreground">Groups</div></button>
-                        <button is="emby-button" type="button" class="emby-tab-button" data-tab="identification" role="tab"><div class="emby-button-foreground">Identification</div></button>
+                        <button is="emby-button" type="button" class="emby-tab-button" data-tab="servers" role="tab"><div class="emby-button-foreground">Individual<span class="msfpCount" data-count="servers" hidden></span></div></button>
+                        <button is="emby-button" type="button" class="emby-tab-button" data-tab="groups" role="tab"><div class="emby-button-foreground">Groups<span class="msfpCount" data-count="groups" hidden></span></div></button>
+                        <button is="emby-button" type="button" class="emby-tab-button" data-tab="titles" role="tab"><div class="emby-button-foreground">Their titles<span class="msfpCount" data-count="titles" hidden></span></div></button>
+                        <button is="emby-button" type="button" class="emby-tab-button" data-tab="identification" role="tab"><div class="emby-button-foreground">Identification<span class="msfpCount" data-count="identification" hidden></span></div></button>
                         <button is="emby-button" type="button" class="emby-tab-button" data-tab="server" role="tab"><div class="emby-button-foreground">This server</div></button>
                         <button is="emby-button" type="button" class="emby-tab-button" data-tab="settings" role="tab"><div class="emby-button-foreground">Settings</div></button>
                     </div>
                 </div>
                 <div id="MsfpProblem" class="msfpNotice"></div>
-                <div id="MsfpMessage" class="msfpNotice"></div>
 
                 <div class="msfpPanel" data-panel="servers">
                     <div class="msfpBar">
                         <span class="msfpLead">Servers you share with one by one.</span>
-                        <button is="emby-button" type="button" id="MsfpMakeCode" class="raised emby-button"><span>Invite a server</span></button>
-                        <button is="emby-button" type="button" id="MsfpUseCode" class="raised emby-button msfpUseCode"><span>Use a code</span></button>
+                        <button is="emby-button" type="button" id="MsfpMakeCode" class="raised button-submit emby-button"><span>Invite a server</span></button>
+                        <button is="emby-button" type="button" class="raised emby-button msfpUseCode"><span>Use an invite</span></button>
                     </div>
                     <div id="MsfpServers" class="msfpList"></div>
-                    <div id="MsfpNoServer" class="fieldDescription" hidden>No server yet. Invite one, or use the invite another server's owner sent you.</div>
+                    <div id="MsfpNoServer" class="msfpEmpty" hidden>No server yet. Invite one, or use the invite another server's operator sent you.</div>
                     <div id="MsfpCodesBlock" hidden>
                         <div class="msfpHeading"><h3>Invites not used yet</h3></div>
                         <div id="MsfpCodes" class="msfpList"></div>
                     </div>
-                    <div class="msfpHeading"><h3>Their titles on your server</h3></div>
-                    <div class="fieldDescription" id="MsfpPaired"></div>
-                    <div class="fieldDescription" style="margin-bottom:1em">Each server's libraries go where you choose, in the server's window (Manage…) or a group's settings. Your users see their titles as they see the library they go into: who has access to it sees them, within their parental controls.</div>
-                    <fieldset class="msfpOnce">
-                        <legend>A title that sits in several of their libraries</legend>
-                        <label class="radio-label-block"><input type="radio" is="emby-radio" name="MsfpOnce" value="each" /><span>Show it in each library it goes into</span></label>
-                        <div class="fieldDescription">A user who sees two of those libraries finds it twice, each with its own watched state.</div>
-                        <label class="radio-label-block"><input type="radio" is="emby-radio" name="MsfpOnce" value="once" /><span>Show it only once</span></label>
-                        <div class="fieldDescription">In the first library it goes into, yours before the plugin's. Titles you already have in any of your libraries aren't added either.</div>
-                    </fieldset>
-                    <details class="msfpFold" id="MsfpFromBlock" hidden>
-                        <summary>What each server provides</summary>
-                        <div class="fieldDescription">Only you see this: on your users' screens their titles look like your own.</div>
-                        <div id="MsfpFrom" class="msfpList"></div>
-                    </details>
                 </div>
 
                 <div class="msfpPanel" data-panel="groups" hidden>
                     <div class="msfpBar">
                         <span class="msfpLead">Groups of servers that share with each other as one.</span>
-                        <button is="emby-button" type="button" id="MsfpCreateGroup" class="raised emby-button"><span>Create a group</span></button>
-                        <button is="emby-button" type="button" class="raised emby-button msfpUseCode"><span>Use a code</span></button>
+                        <button is="emby-button" type="button" id="MsfpCreateGroup" class="raised button-submit emby-button"><span>Create a group</span></button>
+                        <button is="emby-button" type="button" class="raised emby-button msfpUseCode"><span>Use an invite</span></button>
                     </div>
                     <div id="MsfpGroups" class="msfpList"></div>
-                    <div id="MsfpNoGroup" class="fieldDescription" hidden>No group yet. Create one and invite servers to it, or use a group invite another server's owner sent you.</div>
+                    <div id="MsfpNoGroup" class="msfpEmpty" hidden>No group yet. Create one and invite servers to it, or use a group invite another server's operator sent you.</div>
+                </div>
+
+                <div class="msfpPanel" data-panel="titles" hidden>
+                    <div class="msfpBar">
+                        <span class="msfpLead" id="MsfpPaired"></span>
+                    </div>
+                    <div class="fieldDescription">Each paired server's libraries go where you choose: in the server's window (Manage…), or in a group's settings. Your users see the titles as they see the library they go into: whoever has access to that library sees them, within their parental controls.</div>
+                    <div id="MsfpWaitingBlock" hidden>
+                        <div class="msfpHeading"><h3>Waiting for your choice</h3></div>
+                        <div id="MsfpWaitingList" class="msfpList"></div>
+                    </div>
+                    <div class="msfpHeading"><h3>A title several of their libraries hold</h3></div>
+                    <div class="msfpOnce" role="radiogroup">
+                        <label class="msfpOption"><input type="radio" name="MsfpOnce" value="once" /><strong>Show it only once</strong>
+                            <div class="fieldDescription">In the first library it goes into, yours before the plugin's. A title you already have in one of your libraries isn't added.</div></label>
+                        <label class="msfpOption"><input type="radio" name="MsfpOnce" value="each" /><strong>Show it in each library it goes into</strong>
+                            <div class="fieldDescription">A user who sees two of those libraries finds it twice, each with its own watched state.</div></label>
+                    </div>
+                    <div id="MsfpFromBlock" hidden>
+                        <div class="msfpHeading"><h3>What each server provides</h3></div>
+                        <div class="fieldDescription msfpSpacedBelow">Only you see this: on your users' screens, their titles look like your own.</div>
+                        <div id="MsfpFrom"></div>
+                    </div>
                 </div>
 
                 <div class="msfpPanel" data-panel="identification" hidden>
                     <div class="msfpBar">
                         <span class="msfpLead" id="MsfpIdentified"></span>
                     </div>
-                    <div class="fieldDescription" style="margin-bottom:1em">Before a film or a series is shared, the plugin checks which TMDB title it is. Those it isn't sure of wait for you here; they aren't shared until you choose.</div>
+                    <div class="fieldDescription msfpSpacedBelow">Before a film or a series is shared, the plugin checks which TMDB title it is. The ones it isn't sure of wait for you here, and aren't shared until you choose.</div>
                     <div id="MsfpToCheck" class="msfpList"></div>
+                    <div id="MsfpNoCheck" class="msfpEmpty" hidden>Nothing waiting for you.</div>
                     <details class="msfpFold" id="MsfpChosenBlock" hidden>
                         <summary id="MsfpChosenSummary"></summary>
                         <div id="MsfpChosen" class="msfpList"></div>
                     </details>
-                    <div class="fieldDescription" style="margin-top:1.5em">This product uses the TMDB API but is not endorsed or certified by TMDB.</div>
+                    <div class="fieldDescription msfpSpaced">This product uses the TMDB API but is not endorsed or certified by TMDB.</div>
                 </div>
 
                 <div class="msfpPanel" data-panel="server" hidden>
-                    <dl class="msfpFacts">
-                        <dt>Fingerprint</dt><dd><strong id="MsfpFingerprint" class="msfpMono"></strong></dd>
-                        <dt>Address</dt><dd id="MsfpOwnAddress"></dd>
-                        <dt>Next key</dt><dd id="MsfpNextKey" class="msfpMono"></dd>
-                        <dt>Playing here</dt><dd id="MsfpPlaying"></dd>
-                        <dt>Transcodes now</dt><dd id="MsfpTranscoding"></dd>
-                    </dl>
-                    <div class="fieldDescription">The fingerprint is what other owners compare with you, by phone or another way you trust, before they accept your server.</div>
-                    <div class="msfpActions">
-                        <button is="emby-button" type="button" id="MsfpRotate" class="raised emby-button"><span>Change this server's key</span></button>
+                    <div class="msfpTiles">
+                        <div class="msfpTile msfpWide"><div class="msfpTileLabel">Fingerprint</div><div id="MsfpFingerprint" class="msfpFingerprint"></div>
+                            <div class="fieldDescription">What other operators compare with you, by phone or another way you trust, before they accept your server.</div></div>
+                        <div class="msfpTile"><div class="msfpTileLabel">Address</div><div id="MsfpOwnAddress" class="msfpTileValue"></div></div>
+                        <div class="msfpTile"><div class="msfpTileLabel">Playing here</div><div id="MsfpPlaying" class="msfpTileValue"></div></div>
+                        <div class="msfpTile"><div class="msfpTileLabel">Transcodes now</div><div id="MsfpTranscoding" class="msfpTileValue"></div></div>
                     </div>
-                    <div class="fieldDescription">Moves to the next key, made in advance; paired servers know it and follow by themselves.</div>
+                    <div class="msfpActions">
+                        <button is="emby-button" type="button" id="MsfpRotate" class="raised emby-button"><span>Change this server's key…</span></button>
+                    </div>
+                    <div class="fieldDescription">Moves to the next key, made in advance: paired servers know it and follow by themselves.</div>
+
                     <div class="msfpHeading"><h3>Your files, described for paired servers</h3></div>
-                    <dl class="msfpFacts" id="MsfpCopies">
-                        <dt>Versions described</dt><dd id="MsfpCopiesVersions">—</dd>
-                        <dt>Waiting to be read</dt><dd id="MsfpCopiesPending">—</dd>
-                        <dt>Read since Jellyfin started</dt><dd id="MsfpCopiesProbed">—</dd>
-                        <dt>Last import</dt><dd id="MsfpCopiesImport">—</dd>
-                    </dl>
-                    <div class="fieldDescription">The plugin reads the headers of each file once (formats, tracks, colour), and again when the file changes. A version not read yet is described from what Jellyfin knows of it until then.</div>
-                    <div class="msfpActions">
-                        <button is="emby-button" type="button" id="MsfpImport" class="raised emby-button"><span>Import a header read…</span></button>
+                    <div class="msfpTiles">
+                        <div class="msfpTile"><div class="msfpTileLabel">Versions described</div><div id="MsfpCopiesVersions" class="msfpTileValue">—</div></div>
+                        <div class="msfpTile"><div class="msfpTileLabel">Waiting to be read</div><div id="MsfpCopiesPending" class="msfpTileValue">—</div></div>
+                        <div class="msfpTile"><div class="msfpTileLabel">Read since Jellyfin started</div><div id="MsfpCopiesProbed" class="msfpTileValue">—</div></div>
                     </div>
-                    <div class="msfpDanger">
-                        <button is="emby-button" type="button" id="MsfpStolen" class="raised button-delete emby-button"><span>This server's key was stolen</span></button>
+                    <div class="fieldDescription">The plugin reads each file's headers once (formats, tracks, colour), and again when the file changes. Until then, a version is described from what Jellyfin knows of it.</div>
+                    <details class="msfpFold">
+                        <summary>Advanced</summary>
+                        <div class="fieldDescription">Last import: <span id="MsfpCopiesImport">—</span></div>
+                        <div class="msfpActions">
+                            <button is="emby-button" type="button" id="MsfpImport" class="raised emby-button"><span>Import a header read…</span></button>
+                        </div>
+                    </details>
+                    <div class="msfpDangerZone">
+                        <button is="emby-button" type="button" id="MsfpStolen" class="raised button-delete emby-button"><span>This server's key was stolen…</span></button>
                         <div class="fieldDescription">Revokes the key: paired servers stop trusting it, and follow to the next key.</div>
                     </div>
                 </div>
@@ -240,18 +306,18 @@
                                 <input id="MsfpPeersThemes" name="MsfpPeersThemes" type="checkbox" is="emby-checkbox" />
                                 <span>Play paired servers' theme songs and videos</span>
                             </label>
-                            <div class="fieldDescription checkboxFieldDescription">Themes of paired servers' titles play on a title's page, as your own do, without the viewer asking: each is a playback on the paired server, which so learns which page was opened. Off by default.</div>
+                            <div class="fieldDescription checkboxFieldDescription">Themes of paired servers' titles play on a title's page, as your own do, without the viewer asking. Each one is a playback on the paired server, so that server learns which title's page was opened. Off by default.</div>
                         </div>
                         <div class="inputContainer">
                             <label class="inputLabel inputLabelUnfocused" for="MsfpTmdbKey">Your TMDB key (optional)</label>
                             <input id="MsfpTmdbKey" name="MsfpTmdbKey" type="password" is="emby-input" autocomplete="off" />
                             <div class="fieldDescription">Used to identify the titles you share. Empty: the plugin's own key.</div>
                         </div>
-                        <details class="msfpAdvanced">
+                        <details class="msfpFold">
                             <summary>Advanced</summary>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="MsfpPins">Certificate pins</label>
-                                <textarea id="MsfpPins" is="emby-textarea" class="emby-textarea msfpMono" rows="2" style="width:100%"></textarea>
+                                <textarea id="MsfpPins" is="emby-textarea" class="emby-textarea msfpMono" rows="2"></textarea>
                                 <div class="fieldDescription">One SHA-256 public key pin (base64url) per line. Empty: the plugin pins the certificate served at this server's address.</div>
                             </div>
                             <div class="checkboxContainer checkboxContainer-withDescription">
@@ -282,9 +348,9 @@
                     </div>
                     <div class="msfpDialogBody">
                         <ul id="MsfpCheckReasons" class="msfpReasons"></ul>
-                        <div class="msfpDialogLabel">Which title is it?</div>
+                        <div class="msfpSubTitle">Which title is it?</div>
                         <div id="MsfpCheckCandidates" class="msfpChoices"></div>
-                        <div class="inputContainer" style="margin-top:1.2em">
+                        <div class="inputContainer msfpSpaced">
                             <label class="inputLabel inputLabelUnfocused" for="MsfpCheckOther">Or another TMDB ID</label>
                             <input id="MsfpCheckOther" type="text" is="emby-input" inputmode="numeric" placeholder="603" />
                             <div class="fieldDescription">The number in the title's address on themoviedb.org, as 603 in /movie/603.</div>
@@ -368,13 +434,13 @@
                         </div>
                         <div class="msfpDirect msfpSectionTitle">What its viewers may use here</div>
                         <div id="MsfpManageLimits" class="msfpDirect"></div>
-                        <div class="msfpSectionTitle">Its key</div>
-                        <div id="MsfpManageKey" class="fieldDescription msfpMono"></div>
+                        <div class="msfpSectionTitle">Its fingerprint</div>
+                        <div id="MsfpManageKey" class="msfpFingerprint"></div>
                         <div id="MsfpManageProblem" class="msfpProblem"></div>
                     </div>
                     <div class="msfpDialogFoot">
-                        <button is="emby-button" type="button" id="MsfpManageEnd" class="raised button-delete emby-button"><span>Unpair</span></button>
-                        <button is="emby-button" type="button" id="MsfpManageDirect" class="raised emby-button"><span>Pair directly</span></button>
+                        <button is="emby-button" type="button" id="MsfpManageEnd" class="raised button-delete emby-button"><span>Unpair…</span></button>
+                        <button is="emby-button" type="button" id="MsfpManageDirect" class="raised emby-button"><span>Invite individually…</span></button>
                         <button is="emby-button" type="button" id="MsfpManageBlock" class="raised button-delete emby-button"><span>Block…</span></button>
                         <button is="emby-button" type="button" id="MsfpManageTitles" class="raised emby-button"><span>Its titles…</span></button>
                         <span class="msfpFootSpacer"></span>
@@ -400,6 +466,20 @@
                         <button is="emby-button" type="button" id="MsfpNewLibraryMake" class="raised button-submit emby-button"><span>OK</span></button>
                     </div>
                 </dialog>
+                <dialog id="MsfpAskDialog" class="msfpDialog">
+                    <div class="msfpDialogHead">
+                        <h3 id="MsfpAskTitle"></h3>
+                    </div>
+                    <div class="msfpDialogBody">
+                        <div id="MsfpAskText"></div>
+                        <div id="MsfpAskFingerprint" class="msfpAskFingerprint"></div>
+                    </div>
+                    <div class="msfpDialogFoot">
+                        <button is="emby-button" type="button" id="MsfpAskCancel" class="raised emby-button"><span>Cancel</span></button>
+                        <button is="emby-button" type="button" id="MsfpAskOk" class="raised button-submit emby-button"><span>OK</span></button>
+                    </div>
+                </dialog>
+                <div id="MsfpToast" class="msfpToast" popover="manual" role="status"></div>
             </div>
         </div>
         <script type="text/javascript">
@@ -421,17 +501,67 @@
             // the root element only, and a dialog is white by default.
             function msfpThemeDialogs() {
                 var root = getComputedStyle(document.documentElement);
+                // A light theme or a dark one, by the text's colour.
+                var rgb = (root.color.match(/\d+/g) || [255, 255, 255]).map(Number);
+                document.querySelector('#MsfpConfigPage').classList.toggle('msfpLight', rgb[0] + rgb[1] + rgb[2] < 384);
                 document.querySelectorAll('#MsfpConfigPage dialog').forEach(function (d) {
                     d.style.backgroundColor = root.backgroundColor;
                     d.style.color = root.color;
-                    d.style.border = '1px solid rgba(128, 128, 128, 0.35)';
-                    d.style.borderRadius = '0.5em';
                 });
             }
 
-            function msfpMessage(text) {
-                document.querySelector('#MsfpMessage').textContent = text || '';
+            // A message: a toast at the bottom, shown above the windows too
+            // (a popover, where the browser has them), gone after a while.
+            var msfpToastTimer = 0;
+            function msfpMessage(text, error) {
+                var t = document.querySelector('#MsfpToast');
+                clearTimeout(msfpToastTimer);
+                var hide = function () {
+                    if (t.hidePopover && t.matches(':popover-open')) t.hidePopover();
+                    t.textContent = '';
+                };
+                if (!text) { hide(); return; }
+                t.textContent = text;
+                t.classList.toggle('msfpToastErr', !!error);
+                if (t.showPopover) {
+                    // Shown again: on top of a window opened since.
+                    if (t.matches(':popover-open')) t.hidePopover();
+                    t.showPopover();
+                }
+                msfpToastTimer = setTimeout(hide, error ? 9000 : 5000);
             }
+
+            // A question in the page's own window, never the browser's: a
+            // promise kept on OK only. A fingerprint, given, is shown large.
+            var msfpAskKeep = null;
+            function msfpAsk(title, text, ok, danger, fingerprint) {
+                return new Promise(function (resolve) {
+                    msfpAskKeep = resolve;
+                    document.querySelector('#MsfpAskTitle').textContent = title;
+                    document.querySelector('#MsfpAskText').textContent = text || '';
+                    var fp = document.querySelector('#MsfpAskFingerprint');
+                    fp.textContent = '';
+                    if (fingerprint) {
+                        fp.appendChild(msfpEl('div', 'msfpTileLabel', 'Fingerprint'));
+                        fp.appendChild(msfpEl('div', 'msfpFingerprint', fingerprint));
+                    }
+                    var b = document.querySelector('#MsfpAskOk');
+                    b.className = 'raised emby-button ' + (danger ? 'button-delete' : 'button-submit');
+                    b.querySelector('span').textContent = ok || 'OK';
+                    msfpThemeDialogs();
+                    var d = document.querySelector('#MsfpAskDialog');
+                    d.showModal();
+                    document.querySelector('#MsfpAskCancel').focus();
+                });
+            }
+            document.querySelector('#MsfpAskOk').addEventListener('click', function () {
+                var keep = msfpAskKeep;
+                msfpAskKeep = null;
+                document.querySelector('#MsfpAskDialog').close();
+                if (keep) keep(true);
+            });
+            document.querySelector('#MsfpAskCancel').addEventListener('click', function () { document.querySelector('#MsfpAskDialog').close(); });
+            document.querySelector('#MsfpAskDialog').addEventListener('close', function () { msfpAskKeep = null; });
 
             function msfpButton(label, onClick, danger) {
                 var b = document.createElement('button');
@@ -471,29 +601,6 @@
                 return wrap;
             }
 
-            // A card: a title, lines of description, and a row of buttons.
-            function msfpCard(title, lines, buttons) {
-                var card = document.createElement('div');
-                card.className = 'msfpCard';
-                var h = document.createElement('h3');
-                h.textContent = title;
-                card.appendChild(h);
-                lines.forEach(function (text) {
-                    if (!text) return;
-                    var d = document.createElement('div');
-                    d.className = 'fieldDescription';
-                    d.textContent = text;
-                    card.appendChild(d);
-                });
-                if (buttons.length) {
-                    var row = document.createElement('div');
-                    row.className = 'msfpActions';
-                    buttons.forEach(function (b) { row.appendChild(b); });
-                    card.appendChild(row);
-                }
-                return card;
-            }
-
             // The tabs: one panel shown at a time.
             function msfpTab(name) {
                 document.querySelectorAll('#MsfpConfigPage .msfpTabs .emby-tab-button').forEach(function (b) {
@@ -513,10 +620,20 @@
 
             function msfpError(e, fallback) {
                 if (e && e.json) {
-                    e.json().then(function (r) { msfpMessage(r.error || fallback); }, function () { msfpMessage(fallback); });
+                    e.json().then(function (r) { msfpMessage(r.error || fallback, true); }, function () { msfpMessage(fallback, true); });
                 } else {
-                    msfpMessage(fallback);
+                    msfpMessage(typeof e === 'string' ? e : fallback, true);
                 }
+            }
+            // A failed action: said, and the lists read again.
+            function msfpFail(fallback) {
+                return function (e) { msfpError(e, fallback || 'It could not be done.'); msfpLoad(); };
+            }
+            // A tab's count of things waiting for you.
+            function msfpSetCount(tab, n) {
+                var c = document.querySelector('#MsfpConfigPage .msfpCount[data-count=' + tab + ']');
+                c.textContent = n || '';
+                c.hidden = !n;
             }
 
             // ---- Lists ----------------------------------------------------------
@@ -568,6 +685,33 @@
                 return e;
             }
             function msfpTag(text, kind) { return msfpEl('span', 'msfpBadge' + (kind ? ' msfp' + kind : ''), text); }
+            // A server's or a group's initials on a colour of its name.
+            function msfpAvatar(name, square) {
+                var words = String(name || '').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(function (w) { return /\p{L}/u.test(w); });
+                var text = words.length > 1 ? words[0].charAt(0) + words[1].charAt(0) : words.length ? words[0].slice(0, 2) : '';
+                var h = 0;
+                for (var i = 0; i < String(name).length; i++) h = (h * 31 + String(name).charCodeAt(i)) % 360;
+                var a = msfpEl('div', 'msfpAvatar' + (square ? ' msfpSquare' : ''), text);
+                // A name with no letters (an address): a server's shape.
+                if (!text) a.innerHTML = '<svg viewBox="0 0 24 24" width="55%" height="55%" fill="currentColor"><path d="M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm0 9h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zm3-6.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm0 9a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>';
+                // The golden angle apart: names a letter apart get far colours.
+                a.style.background = 'hsl(' + Math.round(h * 137.508 % 360) + ', 45%, 40%)';
+                a.setAttribute('aria-hidden', 'true');
+                return a;
+            }
+            // A row's first cell: the avatar, the name, lines under it, its tags.
+            function msfpWho(name, subs, tags, square) {
+                var w = msfpEl('div', 'msfpWho');
+                w.appendChild(msfpAvatar(name, square));
+                var text = msfpEl('div');
+                text.appendChild(msfpEl('div', 'msfpName', name));
+                (subs || []).forEach(function (t) { if (t) text.appendChild(msfpEl('div', 'msfpSub', t)); });
+                var box = msfpEl('div', 'msfpTags');
+                (tags || []).forEach(function (t) { box.appendChild(t); });
+                text.appendChild(box);
+                w.appendChild(text);
+                return w;
+            }
             // A row of a list: cells of nodes; the last cell holds buttons.
             function msfpItem(cells, buttons, four) {
                 var row = msfpEl('div', 'msfpItem' + (four ? ' msfpFour' : ''));
@@ -593,13 +737,13 @@
             // A server's state, in a word and a color, and what it waits for.
             function msfpServerState(p) {
                 if (msfpSet(p.suspended)) return ['Key revoked', 'Err', "It said its key was stolen: nothing is shared until it moves to its next key."];
-                if (p.state === 'ours') return ['Waiting for you', 'Warn', 'It used your code. Compare fingerprints with its owner, then accept it.'];
-                if (p.state === 'theirs') return ['Waiting for its owner', 'Info', 'You used its code; its owner accepts it on their side.'];
+                if (p.state === 'ours') return ['Waiting for you', 'Warn', 'It used your invite. Compare fingerprints with its operator, then accept it.'];
+                if (p.state === 'theirs') return ['Waiting for its operator', 'Info', 'You used its invite; its operator accepts it on their side.'];
                 if (p.state === 'gone') return ['Gone', 'Err', 'It no longer knows this server: remove it.'];
-                if (p.pending) return ['New key to confirm', 'Warn', 'It changed its key: compare the new fingerprint with its owner, then confirm it.'];
+                if (p.pending) return ['New key to confirm', 'Warn', 'It changed its key: compare the new fingerprint with its operator, then confirm it.'];
                 if (p.keepChoice) return ['Its group was closed', 'Warn', 'You knew it through a group that no longer exists. Keep it paired with you, or let it go.'];
-                if (p.asks) return ['Asks to pair with you', 'Warn', 'You know it through ' + msfpGroupList(p) + '. Pairing directly lets you share with it on its own, and keeps you paired if the group goes.'];
-                if (p.asked) return ['Waiting for its owner', 'Info', 'You asked to pair directly; its owner answers on their side.'];
+                if (p.asks) return ['Invites you individually', 'Warn', 'You know it through ' + msfpGroupList(p) + '. An individual relation lets you share with it on its own, and keeps you paired if the group goes.'];
+                if (p.asked) return ['Waiting for its operator', 'Info', 'You invited it individually; its operator answers on their side.'];
                 if (p.state === 'paired' && p.core < 0) return ['No version in common', 'Err', 'It speaks no version of MSFP this server speaks: nothing is shared until one of the two servers updates. The pairing is kept.'];
                 return ['Paired', 'Ok', ''];
             }
@@ -635,9 +779,11 @@
                     var list = document.querySelector('#MsfpServers');
                     list.textContent = '';
                     document.querySelector('#MsfpNoServer').hidden = peers.length > 0;
+                    var waiting = 0;
                     peers.forEach(function (p) {
                         var key = encodeURIComponent(p.id);
                         var st = msfpServerState(p);
+                        if (st[1] === 'Warn') waiting++;
                         var state = [msfpTag(st[0], st[1])];
                         if (p.inbound === 'No') state.push(msfpTag("Can't be called", 'Info'));
                         var failed = p.state === 'paired' ? msfpReadingText(p.readFailed) : '';
@@ -653,50 +799,52 @@
                         if (msfpGroupsText(p)) detail.push(msfpEl('div', 'msfpSub', msfpGroupsText(p)));
                         var buttons = [];
                         if (p.state === 'ours') {
-                            buttons.push(msfpPrimary('Accept', function () {
-                                if (confirm('Accept ' + p.name + '? Its fingerprint, to compare with its owner: ' + p.fingerprint)) {
-                                    msfpPost('Msfp/Peers/' + key + '/Accept').then(msfpLoad, function (e) { msfpError(e, 'It could not be accepted.'); });
-                                }
+                            buttons.push(msfpPrimary('Accept…', function () {
+                                msfpAsk('Accept ' + p.name + '?', 'Compare this fingerprint with its operator, by phone or another way you trust. Accept only if they read you the same.', 'Accept', false, p.fingerprint).then(function () {
+                                    msfpPost('Msfp/Peers/' + key + '/Accept').then(msfpLoad, msfpFail('It could not be accepted.'));
+                                });
                             }));
-                            buttons.push(msfpButton('Refuse', function () {
-                                if (confirm('Refuse ' + p.name + '?')) msfpPost('Msfp/Peers/' + key + '/End').then(msfpLoad, msfpLoad);
+                            buttons.push(msfpButton('Refuse…', function () {
+                                msfpAsk('Refuse ' + p.name + '?', "It won't be paired with this server.", 'Refuse', true).then(function () {
+                                    msfpPost('Msfp/Peers/' + key + '/End').then(msfpLoad, msfpFail('It could not be refused.'));
+                                });
                             }, true));
                         } else if (p.asks || p.keepChoice) {
-                            buttons.push(msfpPrimary(p.asks ? 'Accept' : 'Keep', function () {
-                                if (!p.asks || confirm('Pair directly with ' + p.name + '? Its fingerprint, to compare with its owner if you like: ' + p.fingerprint)) {
-                                    msfpPost('Msfp/Peers/' + key + '/Individual').then(msfpLoad, function (e) { msfpError(e, 'It could not be done.'); });
-                                }
+                            buttons.push(msfpPrimary(p.asks ? 'Accept…' : 'Keep', function () {
+                                var go = function () { msfpPost('Msfp/Peers/' + key + '/Individual').then(msfpLoad, msfpFail()); };
+                                if (!p.asks) { go(); return; }
+                                msfpAsk('Accept the individual relation with ' + p.name + '?', 'You can then share with it on its own, and you stay paired if the group goes. Its fingerprint, to compare with its operator if you like:', 'Accept', false, p.fingerprint).then(go);
                             }));
                             buttons.push(msfpButton(p.asks ? 'Refuse' : 'Let go', function () {
-                                msfpPost('Msfp/Peers/' + key + '/Refuse').then(msfpLoad, msfpLoad);
+                                msfpPost('Msfp/Peers/' + key + '/Refuse').then(msfpLoad, msfpFail());
                             }, true));
                         } else if (p.pending && !msfpSet(p.suspended)) {
-                            buttons.push(msfpPrimary('Confirm key', function () {
-                                if (confirm(p.name + "'s new key: " + p.pending + '. Confirm it only if its owner reads you the same.')) {
-                                    msfpPost('Msfp/Peers/' + key + '/Confirm').then(msfpLoad, msfpLoad);
-                                }
+                            buttons.push(msfpPrimary('Confirm key…', function () {
+                                msfpAsk(p.name + "'s new key", 'Confirm it only if its operator reads you the same fingerprint.', 'Confirm', false, p.pending).then(function () {
+                                    msfpPost('Msfp/Peers/' + key + '/Confirm').then(msfpLoad, msfpFail('The key could not be confirmed.'));
+                                });
                             }));
                         }
                         if (p.state === 'paired') {
                             buttons.push(msfpButton('Manage…', function () { msfpManage(p); }));
                         } else if (p.state !== 'ours') {
-                            buttons.push(msfpButton('Remove', function () {
-                                if (confirm('Remove ' + p.name + '?')) msfpPost('Msfp/Peers/' + key + '/End').then(msfpLoad, msfpLoad);
+                            buttons.push(msfpButton('Remove…', function () {
+                                msfpAsk('Remove ' + p.name + '?', 'It goes from this list; a new invite pairs you again.', 'Remove', true).then(function () {
+                                    msfpPost('Msfp/Peers/' + key + '/End').then(msfpLoad, msfpFail('It could not be removed.'));
+                                });
                             }, true));
                         }
-                        list.appendChild(msfpItem([[msfpEl('div', 'msfpName', p.name), msfpEl('div', 'msfpSub', p.address)], detail], buttons));
-                        // The badges go under the name.
-                        var first = list.lastChild.firstChild;
-                        var badges = msfpEl('div');
-                        state.forEach(function (b) { badges.appendChild(b); });
-                        first.appendChild(badges);
+                        list.appendChild(msfpItem([msfpWho(p.name, [p.address], state), detail], buttons));
                     });
+                    msfpSetCount('servers', waiting);
                 }, function () { document.querySelector('#MsfpServers').textContent = ''; });
             }
 
             var msfpCodes = [];
             function msfpWithdraw(c) {
-                if (confirm('Withdraw this invite? It stops working at once.')) msfpPost('Msfp/Codes/' + encodeURIComponent(c.id) + '/Delete').then(msfpLoad, msfpLoad);
+                msfpAsk('Withdraw this invite?', (c.note ? c.note + ': it' : 'It') + ' stops working at once.', 'Withdraw', true).then(function () {
+                    msfpPost('Msfp/Codes/' + encodeURIComponent(c.id) + '/Delete').then(msfpLoad, msfpFail('It could not be withdrawn.'));
+                });
             }
             // Copies a text: the clipboard where the browser allows it (https,
             // localhost), else the older copy command; failing both, a window
@@ -724,7 +872,7 @@
             // An invite's text again, copied.
             function msfpCopyInvite(c) {
                 ApiClient.getJSON(ApiClient.getUrl('Msfp/Codes/' + encodeURIComponent(c.id) + '/Text')).then(function (r) {
-                    msfpCopy(r.code, 'Invite copied' + (c.note ? ' (' + c.note + ')' : '') + ': send it to the other server\'s owner.');
+                    msfpCopy(r.code, 'Invite copied' + (c.note ? ' (' + c.note + ')' : '') + ': send it to the other server\'s operator.');
                 }, function (e) { msfpError(e, 'The invite could not be read.'); });
             }
 
@@ -737,7 +885,7 @@
                     list.textContent = '';
                     document.querySelector('#MsfpCodesBlock').hidden = !personal.length;
                     personal.forEach(function (c) {
-                        list.appendChild(msfpItem([[msfpEl('div', 'msfpName', c.note || 'No note')],
+                        list.appendChild(msfpItem([msfpWho(c.note || 'No note', [], [], true),
                             [msfpEl('div', 'msfpSub', 'Works until ' + msfpWhen(c.expires))]],
                             [msfpButton('Copy', function () { msfpCopyInvite(c); }), msfpButton('Withdraw', function () { msfpWithdraw(c); }, true)]));
                     });
@@ -756,7 +904,7 @@
                     var parts = [];
                     if (r.FilmCount) parts.push(msfpPlural(r.FilmCount, 'film'));
                     if (r.SeriesCount) parts.push(msfpPlural(r.SeriesCount, 'series', 'series') + ' (' + msfpPlural(r.EpisodeCount, 'episode') + ')');
-                    document.querySelector('#MsfpPaired').textContent = parts.length ? parts.join(' and ') + ' from paired servers.' :
+                    document.querySelector('#MsfpPaired').textContent = parts.length ? parts.join(' and ') + ' from paired servers, among your own titles.' :
                         'Nothing yet: their titles show once you choose where their libraries go.';
                 }, function () { document.querySelector('#MsfpPaired').textContent = "Their titles on your server couldn't be read."; });
             }
@@ -769,6 +917,23 @@
                     }, function (e) { msfpError(e, 'It could not be saved.'); msfpPaired(); });
                 });
             });
+
+            // The paired servers whose libraries wait for your choice, each
+            // with a button to its window (after the servers are read).
+            function msfpRenderWaiting() {
+                var list = document.querySelector('#MsfpWaitingList');
+                list.textContent = '';
+                var n = 0;
+                msfpPeers.forEach(function (p) {
+                    var waits = p.state === 'paired' ? msfpLibraryWaits[p.id] || [] : [];
+                    if (!waits.length) return;
+                    n += waits.length;
+                    list.appendChild(msfpItem([msfpWho(p.name, [msfpGroupsText(p)], [msfpTag('Library waiting', 'Warn')]), msfpWaitingLine(waits)],
+                        [msfpPrimary('Choose…', function () { msfpManage(p); })]));
+                });
+                document.querySelector('#MsfpWaitingBlock').hidden = n === 0;
+                msfpSetCount('titles', n);
+            }
 
             // ---- Where a paired server's libraries go ---------------------------
 
@@ -912,18 +1077,45 @@
                 return msfpEl('div', 'msfpSub msfpWaitLine', (names.length === 1 ? '1 new library waits' : names.length + ' new libraries wait') + ' for your choice: ' + names.join(', '));
             }
 
-            // What each paired server provides, for you alone.
+            // What each paired server provides, for you alone: a fold per
+            // server, its titles in a table with a filter.
             function msfpPairedFrom() {
                 ApiClient.getJSON(ApiClient.getUrl('Msfp/Paired/Titles')).then(function (servers) {
-                    var list = document.querySelector('#MsfpFrom');
-                    list.innerHTML = '';
+                    var box = document.querySelector('#MsfpFrom');
+                    var open = {};
+                    box.querySelectorAll('details[open]').forEach(function (d) { open[d.dataset.name] = true; });
+                    box.textContent = '';
                     servers.forEach(function (p) {
-                        var titles = p.Films.map(function (t) { return t.Name + (t.Year ? ' (' + t.Year + ')' : ''); })
-                            .concat(p.Series.map(function (t) {
-                                return t.Name + (t.Year ? ' (' + t.Year + ')' : '') + ': ' + msfpPlural(t.Episodes, 'episode') + (t.Yours ? ', in your series' : '');
-                            }));
-                        var head = msfpPlural(p.Films.length, 'film') + ', ' + msfpPlural(p.Series.length, 'series', 'series');
-                        list.appendChild(msfpItem([[msfpEl('strong', null, p.Name)], [msfpEl('div', 'msfpSub', head), msfpEl('div', null, titles.join(' · '))]], []));
+                        var d = msfpEl('details', 'msfpProvides');
+                        d.dataset.name = p.Name;
+                        d.open = !!open[p.Name];
+                        var sum = msfpEl('summary');
+                        sum.appendChild(msfpWho(p.Name, [msfpPlural(p.Films.length, 'film') + ', ' + msfpPlural(p.Series.length, 'series', 'series')]));
+                        d.appendChild(sum);
+                        var body = msfpEl('div', 'msfpProvidesBody');
+                        var rows = p.Films.map(function (t) { return [t.Name, t.Year, 'Film', '']; })
+                            .concat(p.Series.map(function (t) { return [t.Name, t.Year, 'Series', msfpPlural(t.Episodes, 'episode') + (t.Yours ? ', in your series' : '')]; }))
+                            .sort(function (x, y) { return String(x[0]).localeCompare(String(y[0])); });
+                        var holder = document.createElement('div');
+                        holder.innerHTML = '<input type="search" is="emby-input" class="msfpFilter" placeholder="Filter" />';
+                        var filter = holder.firstChild;
+                        var table = msfpEl('table', 'msfpTable');
+                        table.innerHTML = '<thead><tr><th>Title</th><th>Year</th><th>Kind</th><th></th></tr></thead>';
+                        var tbody = msfpEl('tbody');
+                        rows.forEach(function (row) {
+                            var tr = msfpEl('tr');
+                            row.forEach(function (v) { tr.appendChild(msfpEl('td', null, v || '')); });
+                            tbody.appendChild(tr);
+                        });
+                        table.appendChild(tbody);
+                        filter.addEventListener('input', function () {
+                            var q = filter.value.trim().toLowerCase();
+                            Array.prototype.forEach.call(tbody.rows, function (tr) { tr.hidden = q && tr.cells[0].textContent.toLowerCase().indexOf(q) < 0; });
+                        });
+                        if (rows.length > 10) body.appendChild(filter);
+                        body.appendChild(rows.length ? table : msfpText('Nothing of it is shown on your server.'));
+                        d.appendChild(body);
+                        box.appendChild(d);
                     });
                     document.querySelector('#MsfpFromBlock').hidden = servers.length === 0;
                 }, function () { document.querySelector('#MsfpFromBlock').hidden = true; });
@@ -945,14 +1137,14 @@
                 // group only, the group's sharing applies.
                 document.querySelectorAll('#MsfpManageDialog .msfpDirect').forEach(function (n) { n.style.display = p.individual ? '' : 'none'; });
                 document.querySelector('#MsfpManageGroupNote').textContent = p.individual ? '' : p.asked ?
-                    'You asked to pair directly; its owner answers on their side. Until then it gets what you share with ' + msfpGroupList(p) + '.' :
-                    'You know it through ' + msfpGroupList(p) + ': it gets what you share with the group, under the group\'s Sharing. Pair directly to share with it on its own.';
+                    'You invited it individually; its operator answers on their side. Until then it gets what you share with ' + msfpGroupList(p) + '.' :
+                    'You know it through ' + msfpGroupList(p) + ': it gets what you share with the group, in the group\'s settings. Invite it individually to share with it on its own.';
                 document.querySelector('#MsfpManageEnd').style.display = p.individual || p.asked ? '' : 'none';
-                document.querySelector('#MsfpManageEnd span').textContent = p.asked && !p.individual ? 'Withdraw your ask' : 'Unpair';
+                document.querySelector('#MsfpManageEnd span').textContent = p.asked && !p.individual ? 'Withdraw your invite…' : p.groups && p.groups.length ? 'End the individual relation…' : 'Unpair…';
                 document.querySelector('#MsfpManageDirect').style.display = p.individual || p.asked ? 'none' : '';
                 document.querySelector('#MsfpManageName').textContent = p.name;
                 document.querySelector('#MsfpManageSummary').textContent = p.address + ' · paired ' + new Date(p.paired).toLocaleDateString(undefined, { dateStyle: 'medium' }) + (msfpGroupsText(p) ? ' · ' + msfpGroupsText(p) : '');
-                document.querySelector('#MsfpManageKey').textContent = 'Fingerprint ' + p.fingerprint;
+                document.querySelector('#MsfpManageKey').textContent = p.fingerprint;
                 document.querySelector('#MsfpManageProblem').textContent = '';
                 msfpManagedLimits = msfpLimitFields(p.limits || {}, false);
                 var limitsHolder = document.querySelector('#MsfpManageLimits');
@@ -990,31 +1182,34 @@
             document.querySelector('#MsfpManageEnd').addEventListener('click', function () {
                 var p = msfpManaged;
                 var groups = p.groups && p.groups.length;
-                var what = p.asked && !p.individual ? 'Withdraw your ask to pair directly with ' + p.name + '?' :
-                    groups ? 'Unpair from ' + p.name + '? You stay paired through ' + msfpGroupList(p) + ', and it keeps what you share with the group.' :
-                    'Unpair from ' + p.name + '? It ends on both servers; a new code pairs you again.';
-                if (!confirm(what)) return;
-                msfpPost('Msfp/Peers/' + encodeURIComponent(p.id) + '/Unpair').then(function () {
-                    document.querySelector('#MsfpManageDialog').close();
-                    msfpLoad();
-                }, function (e) { msfpError(e, 'It could not be done.'); });
+                var ask = p.asked && !p.individual ? ['Withdraw your invite to ' + p.name + '?', 'You stay paired through ' + msfpGroupList(p) + '.', 'Withdraw'] :
+                    groups ? ['End the individual relation with ' + p.name + '?', 'You stay paired through ' + msfpGroupList(p) + ', and it keeps what you share with the group.', 'End it'] :
+                    ['Unpair from ' + p.name + '?', 'It ends on both servers. A new invite pairs you again.', 'Unpair'];
+                msfpAsk(ask[0], ask[1], ask[2], true).then(function () {
+                    msfpPost('Msfp/Peers/' + encodeURIComponent(p.id) + '/Unpair').then(function () {
+                        document.querySelector('#MsfpManageDialog').close();
+                        msfpLoad();
+                    }, function (e) { msfpError(e, 'It could not be done.'); });
+                });
             });
             document.querySelector('#MsfpManageDirect').addEventListener('click', function () {
                 var p = msfpManaged;
-                if (!confirm('Ask ' + p.name + ' to pair directly? Its owner answers on their side. Its fingerprint, to compare with its owner if you like: ' + p.fingerprint)) return;
-                msfpPost('Msfp/Peers/' + encodeURIComponent(p.id) + '/Individual').then(function () {
-                    document.querySelector('#MsfpManageDialog').close();
-                    msfpLoad();
-                }, function (e) { msfpError(e, 'It could not be asked.'); });
+                msfpAsk('Invite ' + p.name + ' individually?', 'Its operator answers on their side. Its fingerprint, to compare with them if you like:', 'Invite', false, p.fingerprint).then(function () {
+                    msfpPost('Msfp/Peers/' + encodeURIComponent(p.id) + '/Individual').then(function () {
+                        document.querySelector('#MsfpManageDialog').close();
+                        msfpLoad();
+                    }, function (e) { msfpError(e, 'It could not be invited.'); });
+                });
             });
             document.querySelector('#MsfpManageBlock').addEventListener('click', function () {
                 var p = msfpManaged;
                 var groups = p.groups && p.groups.length ? ' It is also cut off from you in ' + msfpGroupList(p) + '.' : '';
-                if (!confirm('Block ' + p.name + '? Everything with it ends, and it is kept out of all your groups. Only a new code from you lets it back.' + groups)) return;
-                msfpPost('Msfp/Peers/' + encodeURIComponent(p.id) + '/Block').then(function () {
-                    document.querySelector('#MsfpManageDialog').close();
-                    msfpLoad();
-                }, function (e) { msfpError(e, 'It could not be blocked.'); });
+                msfpAsk('Block ' + p.name + '?', 'Everything with it ends, and it is kept out of all your groups. Only a new invite from you lets it back.' + groups, 'Block', true).then(function () {
+                    msfpPost('Msfp/Peers/' + encodeURIComponent(p.id) + '/Block').then(function () {
+                        document.querySelector('#MsfpManageDialog').close();
+                        msfpLoad();
+                    }, function (e) { msfpError(e, 'It could not be blocked.'); });
+                });
             });
             document.querySelector('#MsfpManageSave').addEventListener('click', function () {
                 var p = msfpManaged;
@@ -1044,27 +1239,30 @@
             // Another server's invite: what it leads to, said first; a group's
             // asks what this server shares with the group.
             function msfpUseCode() {
-                var field = msfpField('Invite', '<textarea is="emby-textarea" class="emby-textarea msfpMono" rows="4" style="width:100%"></textarea>', 'The invite another server\'s owner sent you, starting with msfp-pair-0.');
-                msfpForm('Use a code', 'An invite to pair one by one, or to join a group. Their owner accepts it on their side.', [field], 'Read it', function () {
+                var field = msfpField('Invite', '<textarea is="emby-textarea" class="emby-textarea msfpMono" rows="4"></textarea>', 'The invite another server\'s operator sent you, starting with msfp-pair-0.');
+                msfpForm('Use an invite', 'An invite to pair one by one, or to join a group. Their operator accepts it on their side.', [field], 'Read it', function () {
                     var code = field.querySelector('textarea').value.trim();
                     return msfpPost('Msfp/Preview', { code: code }).then(function (p) {
                         if (!p.groupName) {
-                            if (!confirm('Pair with ' + p.address + '? Its fingerprint, to compare with its owner: ' + p.fingerprint)) return;
-                            return msfpPost('Msfp/Redeem', { code: code }).then(function (r) {
-                                msfpMessage('Waiting for ' + r.name + "'s owner to accept.");
+                            return msfpAsk('Pair with ' + p.address + '?', 'Compare this fingerprint with its operator, by phone or another way you trust.', 'Pair', false, p.fingerprint).then(function () {
+                                return msfpPost('Msfp/Redeem', { code: code });
+                            }).then(function (r) {
+                                msfpMessage('Waiting for ' + r.name + "'s operator to accept.");
                                 msfpLoad();
                             });
                         }
                         return ApiClient.getJSON(ApiClient.getUrl('Msfp/Libraries')).then(function (libraries) {
                             setTimeout(function () {
                                 var share = msfpShareFields(libraries, [], { streams: 2, transcodes: 1, bitrateKbps: 0 }, false);
-                                var fp = msfpLine('From ' + p.address + ' · fingerprint ' + p.fingerprint + ', to compare with its owner', 'fieldDescription');
-                                msfpForm('Join the group "' + p.groupName + '"', 'Once its owner accepts, your server joins the group and asks every member to pair. What you share now applies from the start; you can change it in the group.',
+                                var fp = msfpEl('div', 'msfpAskFingerprint');
+                                fp.appendChild(msfpEl('div', 'msfpTileLabel', 'From ' + p.address + ': its fingerprint, to compare with its operator'));
+                                fp.appendChild(msfpEl('div', 'msfpFingerprint', p.fingerprint));
+                                msfpForm('Join the group "' + p.groupName + '"', 'Once its operator accepts, your server joins the group and asks every member to pair. What you share now applies from the start; you can change it in the group.',
                                     [fp].concat(share.nodes), 'Join', function () {
                                         var sh = share.read();
                                         if (!sh) return Promise.reject(msfpLimitsProblem);
                                         return msfpPost('Msfp/Redeem', { code: code, libraries: sh.libraries, pool: sh.pool, local: sh.local }).then(function (r) {
-                                            msfpMessage('Waiting for ' + r.name + '\'s owner to accept; your server then joins "' + p.groupName + '".');
+                                            msfpMessage('Waiting for ' + r.name + '\'s operator to accept; your server then joins "' + p.groupName + '".');
                                             msfpLoad();
                                         });
                                     });
@@ -1088,6 +1286,7 @@
                     waiting.textContent = '';
                     chosen.textContent = '';
                     var nChosen = 0;
+                    msfpSetCount('identification', r.toCheck);
                     r.titles.forEach(function (t) {
                         var title = [msfpEl('div', 'msfpName', t.folder || t.name), msfpEl('div', 'msfpSub', t.kind === 'series' ? 'Series' : 'Film')];
                         if (t.chosen) {
@@ -1104,6 +1303,7 @@
                     });
                     var block = document.querySelector('#MsfpChosenBlock');
                     block.hidden = nChosen === 0;
+                    document.querySelector('#MsfpNoCheck').hidden = r.titles.length - nChosen > 0;
                     document.querySelector('#MsfpChosenSummary').textContent = 'Your choices (' + nChosen + ')';
                 }, function () { document.querySelector('#MsfpIdentified').textContent = 'The identification could not be read.'; });
             }
@@ -1115,9 +1315,12 @@
                 var paired = msfpPaired();
                 ApiClient.getJSON(ApiClient.getUrl('Msfp/Status')).then(function (s) {
                     document.querySelector('#MsfpProblem').textContent = s.on ? '' : (s.problem || 'Federation is off: set this server\'s address in Settings.');
+                    var status = document.querySelector('#MsfpStatus');
+                    status.textContent = '';
+                    status.appendChild(msfpEl('span', 'msfpDot' + (s.on ? '' : ' msfpOff')));
+                    status.appendChild(document.createTextNode(s.on ? 'Federating at ' + s.address : 'Federation off'));
                     document.querySelector('#MsfpFingerprint').textContent = s.on ? s.fingerprint : '—';
                     document.querySelector('#MsfpOwnAddress').textContent = s.on ? s.address + (s.waiting ? ' (moving: not reached there yet)' : '') : '—';
-                    document.querySelector('#MsfpNextKey').textContent = s.on ? s.nextKey + (s.nextOnServer ? '' : ' (not on this server)') : '—';
                     document.querySelector('#MsfpPlaying').textContent = s.on ? (s.playing ? msfpPlural(s.playing, 'viewer') + ' of other servers' : 'Nobody from other servers') : '—';
                     document.querySelector('#MsfpTranscoding').textContent = s.on && s.transcodes
                         ? (s.transcodes.own + s.transcodes.peers) + ' of ' + s.transcodes.most + ' (your users ' + s.transcodes.own + ', other servers ' + s.transcodes.peers + ')'
@@ -1132,7 +1335,7 @@
                 msfpLoadCopies();
                 Promise.all([msfpLoadGroups(), paired]).then(function () {
                     return Promise.all([msfpLoadServers(), msfpLoadCodes()]);
-                }).then(function () { msfpRenderGroups(); if (msfpGroupOpen) msfpRenderGroup(); });
+                }).then(function () { msfpRenderGroups(); msfpRenderWaiting(); if (msfpGroupOpen) msfpRenderGroup(); });
             }
 
             // What the plugin knows of this server's files: counts only.
@@ -1322,7 +1525,7 @@
                     return g;
                 };
                 var streams = field('Streams at once', 50, l.streams || 0, group ? "For all the group's members together. Servers you share with individually keep their own limits, used first." : '0 to 50.');
-                var transcodes = field('Conversions at once', 50, l.transcodes || 0, group ? "No more than the streams. This server's own limit applies as well." : 'No more than the streams.');
+                var transcodes = field('Transcodes at once', 50, l.transcodes || 0, group ? "No more than the streams. This server's own limit applies as well." : 'No more than the streams.');
                 var bitrate = field('Bitrate cap (kbit/s)', 1000000, l.bitrateKbps || 0, 'Per stream. 0: no cap.');
                 var downloads = field('Downloads at once', 1000, l.downloads || 0, '0: no downloads.');
                 var perDay = field('Downloads a day', 10000, l.downloadsPerDay || 0, 'Started in any 24 hours. 0: no cap besides the one at once.');
@@ -1371,16 +1574,16 @@
             }
 
             document.querySelector('#MsfpRotate').addEventListener('click', function () {
-                if (confirm("Change this server's key to its next one? Paired servers are told.")) {
+                msfpAsk("Change this server's key?", 'It moves to its next key, made in advance. Paired servers are told, and follow by themselves.', 'Change it').then(function () {
                     msfpPost('Msfp/Key/Rotate', {}).then(function () { msfpMessage('Key changed; paired servers told.'); msfpLoad(); },
                         function (e) { msfpError(e, 'The key could not be changed.'); });
-                }
+                });
             });
             document.querySelector('#MsfpStolen').addEventListener('click', function () {
-                if (confirm("Revoke this server's key? Do this only if it was stolen: paired servers stop trusting it.")) {
+                msfpAsk("Revoke this server's key?", 'Do this only if it was stolen. Paired servers stop trusting it, and follow this server to its next key.', 'Revoke', true).then(function () {
                     msfpPost('Msfp/Key/Stolen', {}).then(function () { msfpMessage('Key revoked; this server moved to its next key.'); msfpLoad(); },
                         function (e) { msfpError(e, 'The key could not be revoked.'); });
-                }
+                });
             });
 
             // ---- Forms in a dialog -------------------------------------------
@@ -1464,6 +1667,7 @@
                     var list = document.querySelector('#MsfpGroups');
                     list.textContent = '';
                     document.querySelector('#MsfpNoGroup').hidden = groups.length > 0;
+                    msfpSetCount('groups', groups.reduce(function (n, g) { return n + msfpWaiting(g); }, 0));
                     groups.forEach(function (g) {
                         var others = g.members.length - 1;
                         var paired = g.members.filter(function (m) { return m.paired; }).length;
@@ -1481,7 +1685,7 @@
                         if (msfpWaiting(g)) buttons.push(msfpPrimary('Answer…', function () { msfpOpenGroup(g.id, 'requests'); }));
                         if ((g.role === 'owner' || g.role === 'admin') && !g.dissolved) buttons.push(msfpButton('Invite…', function () { msfpNewCode(g.id); }));
                         buttons.push(msfpButton('Open…', function () { msfpOpenGroup(g.id); }));
-                        list.appendChild(msfpItem([[msfpEl('div', 'msfpName', g.name || 'A group'), badges],
+                        list.appendChild(msfpItem([msfpWho(g.name || 'A group', [], Array.prototype.slice.call(badges.childNodes), true),
                             [msfpEl('div', null, msfpPlural(g.members.length, 'server') + (!others ? '' : paired === others ? ', paired with ' + (others === 1 ? 'the other' : 'all ' + others + ' others') : ', paired with ' + paired + ' of the ' + others + ' others')),
                                 msfpEl('div', 'msfpSub', g.offers ? 'You share ' + msfpPlural(g.offers, 'library', 'libraries') + ' with it' : 'You share nothing with it yet'),
                                 waits.length ? msfpWaitingLine(waits) : null]], buttons));
@@ -1516,15 +1720,6 @@
             }
             document.querySelector('#MsfpGroupDialog').addEventListener('close', function () { msfpGroupOpen = ''; });
 
-            function msfpRow(cells) {
-                var tr = document.createElement('tr');
-                cells.forEach(function (c) {
-                    var td = document.createElement('td');
-                    (Array.isArray(c) ? c : [c]).forEach(function (n) { td.appendChild(typeof n === 'string' ? document.createTextNode(n) : n); });
-                    tr.appendChild(td);
-                });
-                return tr;
-            }
             function msfpLine(text, cls) {
                 var d = document.createElement('div');
                 if (cls) d.className = cls;
@@ -1537,13 +1732,6 @@
                 buttons.forEach(function (b) { row.appendChild(b); });
                 return row;
             }
-            function msfpBadge(text, warn) {
-                var b = document.createElement('span');
-                b.className = 'msfpBadge' + (warn ? ' msfpWarn' : '');
-                b.textContent = text;
-                return b;
-            }
-
             function msfpRenderGroup() {
                 var g = msfpGroups.filter(function (x) { return x.id === msfpGroupOpen; })[0];
                 if (!g) return;
@@ -1553,6 +1741,8 @@
                 var body = document.querySelector('#MsfpGroupBody');
                 body.textContent = '';
                 if (g.joining) body.appendChild(msfpText("Joining: the group's list comes from the server that invited you, once its operator accepts. Without an answer within 30 days, this server gives up."));
+                // A list of rows in the window.
+                var rows = function () { var l = msfpEl('div', 'msfpList'); body.appendChild(l); return l; };
                 if (g.dissolved) body.appendChild(msfpText('The owner dissolved this group. It goes from this server at once.'));
                 if (g.noWayIn) body.appendChild(msfpText("No way in: this server has no pairing through this group any more. Nothing from the other members reaches it, and nothing it does reaches them, so what you see here may be out of date. To get back in, ask a member for a new invite to this group, and use it (Use a code)."));
 
@@ -1600,71 +1790,86 @@
                 var empty = function (text) { body.appendChild(msfpEl('div', 'msfpEmpty', text)); };
 
                 if (msfpGroupTab === 'members') {
-                    var members = document.createElement('table');
-                    members.className = 'msfpRows';
+                    var members = rows();
                     g.members.forEach(function (m) {
-                        var name = msfpLine(m.name || 'A server');
-                        if (m.role !== 'member') name.appendChild(msfpBadge(msfpRoles[m.role]));
-                        if (g.heir === m.id) name.appendChild(msfpBadge('Heir'));
+                        var tags = [];
+                        if (m.role !== 'member') tags.push(msfpTag(msfpRoles[m.role], 'Info'));
+                        if (g.heir === m.id) tags.push(msfpTag('Heir'));
                         var state = m.me ? 'This server' : m.paired ? (m.individual ? 'Paired, also individually' : 'Paired') : m.peer ? 'Pairing' : m.requested ? 'Asks to pair: see Waiting for you' : m.refused ? 'You refused it' : m.asked ? 'Asked, waiting for its operator' : 'Not paired';
                         var buttons = [];
-                        if (!m.me && !m.peer && !m.refused && !m.asked && !m.requested) buttons.push(msfpButton('Ask to pair', function () { msfpGroupAct('Ask', { member: m.id }).catch(msfpLoad); }));
-                        if (m.refused) buttons.push(msfpButton('Hear it again', function () { msfpGroupAct('LiftRefusal', { member: m.id }).catch(msfpLoad); }));
+                        if (!m.me && !m.peer && !m.refused && !m.asked && !m.requested) buttons.push(msfpButton('Ask to pair', function () { msfpGroupAct('Ask', { member: m.id }).catch(msfpFail('It could not be asked.')); }));
+                        if (m.refused) buttons.push(msfpButton('Hear it again', function () { msfpGroupAct('LiftRefusal', { member: m.id }).catch(msfpFail()); }));
                         if (!m.me) buttons.push(msfpButton('More…', function () { msfpMember(g, m); }));
-                        var cells = [name, msfpLine((m.invitedBy ? 'Invited by ' + m.invitedBy + ', joined ' : 'Joined ') + new Date(m.joined).toLocaleDateString() + ' · ' + state, 'fieldDescription'),
-                            msfpLine(m.fingerprint, 'msfpMono fieldDescription')];
-                        if (msfpReadingText(m.readFailed)) cells.push(msfpLine(msfpReadingText(m.readFailed), 'fieldDescription'));
-                        cells.push(buttons.length ? msfpRowActions(buttons) : msfpLine(''));
-                        members.appendChild(msfpRow([cells]));
+                        var detail = [msfpEl('div', null, state), msfpEl('div', 'msfpSub', (m.invitedBy ? 'Invited by ' + m.invitedBy + ', joined ' : 'Joined ') + new Date(m.joined).toLocaleDateString())];
+                        if (msfpReadingText(m.readFailed)) detail.push(msfpEl('div', 'msfpSub', msfpReadingText(m.readFailed)));
+                        members.appendChild(msfpItem([msfpWho(m.name || 'A server', [], tags), detail], buttons));
                     });
-                    body.appendChild(members);
                 } else if (msfpGroupTab === 'requests') {
                     if (msfpWaiting(g)) {
-                        var t = document.createElement('table');
-                        t.className = 'msfpRows';
+                        var t = rows();
                         msfpJoiningOf(g).forEach(function (p) {
                             var key = encodeURIComponent(p.id);
-                            t.appendChild(msfpRow([[msfpLine(p.name || 'A server'), msfpLine('Used your invite to join the group · ' + p.address, 'fieldDescription'), msfpLine(p.fingerprint, 'msfpMono fieldDescription'),
-                                msfpRowActions([
-                                    msfpButton('Accept', function () { if (confirm('Accept ' + p.name + ' into "' + g.name + '"? Compare its fingerprint with its owner first: ' + p.fingerprint)) msfpPost('Msfp/Peers/' + key + '/Accept').then(msfpLoad, function (e) { msfpError(e, 'It could not be accepted.'); }); }),
-                                    msfpButton('Refuse', function () { if (confirm('Refuse ' + p.name + '?')) msfpPost('Msfp/Peers/' + key + '/End').then(msfpLoad, msfpLoad); }, true)])]]));
+                            t.appendChild(msfpItem([msfpWho(p.name || 'A server', [p.address]), 'Used your invite to join the group'], [
+                                msfpPrimary('Accept…', function () {
+                                    msfpAsk('Accept ' + p.name + ' into "' + g.name + '"?', 'Compare this fingerprint with its operator first, by phone or another way you trust.', 'Accept', false, p.fingerprint).then(function () {
+                                        msfpPost('Msfp/Peers/' + key + '/Accept').then(msfpLoad, msfpFail('It could not be accepted.'));
+                                    });
+                                }),
+                                msfpButton('Refuse…', function () {
+                                    msfpAsk('Refuse ' + p.name + '?', "It won't join the group.", 'Refuse', true).then(function () {
+                                        msfpPost('Msfp/Peers/' + key + '/End').then(msfpLoad, msfpFail('It could not be refused.'));
+                                    });
+                                }, true)]));
                         });
                         g.joins.forEach(function (j) {
-                            t.appendChild(msfpRow([[msfpLine(j.name || 'A server'), msfpLine('Already paired with you individually, used your invite to join the group', 'fieldDescription'), msfpLine(j.fingerprint, 'msfpMono fieldDescription'),
-                                msfpRowActions([
-                                    msfpButton('Accept', function () { if (confirm('Accept ' + j.name + ' into "' + g.name + '"? Its fingerprint: ' + j.fingerprint)) msfpGroupAct('Joins/' + encodeURIComponent(j.peer) + '/Accept').catch(msfpLoad); }),
-                                    msfpButton('Refuse', function () { if (confirm('Refuse ' + j.name + '? It is not told; your pairing with it stays.')) msfpGroupAct('Joins/' + encodeURIComponent(j.peer) + '/Refuse').catch(msfpLoad); }, true)])]]));
+                            t.appendChild(msfpItem([msfpWho(j.name || 'A server'), 'Already paired with you individually, used your invite to join the group'], [
+                                msfpPrimary('Accept…', function () {
+                                    msfpAsk('Accept ' + j.name + ' into "' + g.name + '"?', '', 'Accept', false, j.fingerprint).then(function () {
+                                        msfpGroupAct('Joins/' + encodeURIComponent(j.peer) + '/Accept').catch(msfpFail('It could not be accepted.'));
+                                    });
+                                }),
+                                msfpButton('Refuse…', function () {
+                                    msfpAsk('Refuse ' + j.name + '?', 'It is not told; your pairing with it stays.', 'Refuse', true).then(function () {
+                                        msfpGroupAct('Joins/' + encodeURIComponent(j.peer) + '/Refuse').catch(msfpFail('It could not be refused.'));
+                                    });
+                                }, true)]));
                         });
                         g.requests.forEach(function (r) {
-                            t.appendChild(msfpRow([[msfpLine(r.name || 'A server'), msfpLine('New in the group, asks to pair with you', 'fieldDescription'), msfpLine(r.fingerprint, 'msfpMono fieldDescription'),
-                                msfpRowActions([
-                                    msfpButton('Pair', function () { if (confirm('Pair with ' + r.name + '? No fingerprint to compare: the group vouches for it. Its fingerprint: ' + r.fingerprint)) msfpGroupAct('Requests/' + encodeURIComponent(r.mail) + '/Accept').catch(msfpLoad); }),
-                                    msfpButton('Refuse', function () { if (confirm('Refuse ' + r.name + '? It is not told; its requests are dropped until you hear it again.')) msfpGroupAct('Requests/' + encodeURIComponent(r.mail) + '/Refuse').catch(msfpLoad); }, true)])]]));
+                            t.appendChild(msfpItem([msfpWho(r.name || 'A server'), 'New in the group, asks to pair with you'], [
+                                msfpPrimary('Pair…', function () {
+                                    msfpAsk('Pair with ' + r.name + '?', 'No fingerprint to compare: the group vouches for it. Its fingerprint, for your records:', 'Pair', false, r.fingerprint).then(function () {
+                                        msfpGroupAct('Requests/' + encodeURIComponent(r.mail) + '/Accept').catch(msfpFail('It could not be paired.'));
+                                    });
+                                }),
+                                msfpButton('Refuse…', function () {
+                                    msfpAsk('Refuse ' + r.name + '?', 'It is not told; its requests are dropped until you hear it again.', 'Refuse', true).then(function () {
+                                        msfpGroupAct('Requests/' + encodeURIComponent(r.mail) + '/Refuse').catch(msfpFail('It could not be refused.'));
+                                    });
+                                }, true)]));
                         });
-                        body.appendChild(t);
                     } else {
                         empty('Nothing waiting. A server that joins asks every member to pair; ' + (g.accept ? 'this server accepts new members automatically.' : 'its request then waits here for you.'));
                     }
                 } else if (msfpGroupTab === 'invites') {
                     if (invites.length) {
-                        var it = document.createElement('table');
-                        it.className = 'msfpRows';
+                        var it = rows();
                         invites.forEach(function (c) {
-                            it.appendChild(msfpRow([[msfpLine(c.note || 'No note'), msfpLine((c.uses > 1 ? c.uses + ' uses left · ' : '') + 'works until ' + msfpWhen(c.expires), 'fieldDescription'),
-                                msfpRowActions([msfpButton('Copy', function () { msfpCopyInvite(c); }), msfpButton('Withdraw', function () { msfpWithdraw(c); }, true)])]]));
+                            it.appendChild(msfpItem([msfpWho(c.note || 'No note', [], [], true), msfpEl('div', 'msfpSub', (c.uses > 1 ? c.uses + ' uses left · ' : '') + 'works until ' + msfpWhen(c.expires))],
+                                [msfpButton('Copy', function () { msfpCopyInvite(c); }), msfpButton('Withdraw…', function () { msfpWithdraw(c); }, true)]));
                         });
-                        body.appendChild(it);
                     } else {
                         empty('No invite waiting to be used.' + ((g.role === 'owner' || g.role === 'admin') && !g.dissolved ? ' Invite a server with Invite… below.' : ''));
                     }
                 } else if (g.banned.length) {
-                    var banned = document.createElement('table');
-                    banned.className = 'msfpRows';
+                    var banned = rows();
                     g.banned.forEach(function (b) {
-                        banned.appendChild(msfpRow([[msfpLine(b.name || 'A server'), msfpLine(b.reason || 'No reason given', 'fieldDescription'), msfpLine(b.fingerprint, 'msfpMono fieldDescription'),
-                            owner ? msfpRowActions([msfpButton('Lift the ban', function () { if (confirm('Lift ' + (b.name || 'its') + "'s ban? It can be invited again.")) msfpGroupAct('Unban', { member: b.id }).catch(msfpLoad); })]) : msfpLine('')]]));
+                        banned.appendChild(msfpItem([msfpWho(b.name || 'A server'), msfpEl('div', 'msfpSub', b.reason || 'No reason given')],
+                            owner ? [msfpButton('Lift the ban…', function () {
+                                msfpAsk('Lift ' + (b.name || 'its') + "'s ban?", 'It can be invited again.', 'Lift the ban').then(function () {
+                                    msfpGroupAct('Unban', { member: b.id }).catch(msfpFail('The ban could not be lifted.'));
+                                });
+                            })] : []));
                     });
-                    body.appendChild(banned);
                 } else {
                     empty('Nobody is banned. A ban puts a server out for every member, and no invitation brings it back until the owner lifts it.');
                 }
@@ -1675,7 +1880,9 @@
                     foot.appendChild(msfpButton('Dissolve…', function () { msfpDissolve(g); }, true));
                     foot.appendChild(msfpButton('Give the group…', function () { msfpGive(g, ''); }));
                 } else if (g.joining) {
-                    foot.appendChild(msfpButton('Give up', function () { if (confirm('Give up joining "' + g.name + '"?')) msfpGroupAct('Leave', { ask: [] }).catch(msfpLoad); }, true));
+                    foot.appendChild(msfpButton('Give up…', function () {
+                        msfpAsk('Give up joining "' + g.name + '"?', '', 'Give up', true).then(function () { msfpGroupAct('Leave', { ask: [] }).catch(msfpFail()); });
+                    }, true));
                 } else {
                     foot.appendChild(msfpButton('Leave…', function () { msfpLeave(g); }, true));
                 }
@@ -1697,22 +1904,29 @@
                     var b = msfpButton(label, function () { msfpFormClose(); run(); }, danger);
                     nodes.push(b);
                 };
-                if (owner && m.role === 'member') act('Make admin', function () { if (confirm('Make ' + m.name + ' an admin? Admins invite servers and ban members.')) msfpGroupAct('Admin', { member: m.id, on: true }).catch(msfpLoad); });
-                if (owner && m.role === 'admin') act('Remove the admin role', function () { msfpGroupAct('Admin', { member: m.id, on: false }).catch(msfpLoad); }, true);
-                if (owner && g.heir !== m.id) act('Name heir', function () { if (confirm('Name ' + m.name + ' heir? It takes the group if you give it away without choosing.')) msfpGroupAct('Heir', { member: m.id }).catch(msfpLoad); });
-                if (owner && g.heir === m.id) act('No heir', function () { msfpGroupAct('Heir', { member: '' }).catch(msfpLoad); });
-                if (owner) act('Give the group to it', function () { msfpGive(g, m.id); });
-                if (m.paired && m.peer && !m.individual) act('Invite individually', function () {
-                    if (confirm('Ask ' + m.name + ' to pair with you individually? Its owner answers on their side. Its fingerprint, to compare with its owner if you like: ' + m.fingerprint)) {
-                        msfpPost('Msfp/Peers/' + encodeURIComponent(m.peer) + '/Individual').then(msfpLoad, function (e) { msfpError(e, 'It could not be asked.'); });
-                    }
+                if (owner && m.role === 'member') act('Make admin…', function () {
+                    msfpAsk('Make ' + m.name + ' an admin?', 'Admins invite servers and ban members.', 'Make admin').then(function () { msfpGroupAct('Admin', { member: m.id, on: true }).catch(msfpFail()); });
+                });
+                if (owner && m.role === 'admin') act('Remove the admin role', function () { msfpGroupAct('Admin', { member: m.id, on: false }).catch(msfpFail()); }, true);
+                if (owner && g.heir !== m.id) act('Name heir…', function () {
+                    msfpAsk('Name ' + m.name + ' heir?', 'It takes the group if you give it away without choosing.', 'Name heir').then(function () { msfpGroupAct('Heir', { member: m.id }).catch(msfpFail()); });
+                });
+                if (owner && g.heir === m.id) act('No heir', function () { msfpGroupAct('Heir', { member: '' }).catch(msfpFail()); });
+                if (owner) act('Give the group to it…', function () { msfpGive(g, m.id); });
+                if (m.paired && m.peer && !m.individual) act('Invite individually…', function () {
+                    msfpAsk('Invite ' + m.name + ' individually?', 'Its operator answers on their side. Its fingerprint, to compare with them if you like:', 'Invite', false, m.fingerprint).then(function () {
+                        msfpPost('Msfp/Peers/' + encodeURIComponent(m.peer) + '/Individual').then(msfpLoad, msfpFail('It could not be invited.'));
+                    });
                 });
                 act('Block…', function () { msfpBlock(g, m); }, true);
                 if (m.role !== 'owner' && (owner || (g.role === 'admin' && m.role === 'member'))) act('Ban…', function () { msfpBan(g, m); }, true);
                 var stack = document.createElement('div');
                 stack.className = 'msfpStack';
                 nodes.forEach(function (n) { stack.appendChild(n); });
-                msfpForm(m.name || 'A server', msfpRoles[m.role] + ' of "' + g.name + '". Block is yours alone, and nobody is told. Ban puts it out of the group for everyone, and tells it why.', [stack], null, null);
+                var fp = msfpEl('div', 'msfpAskFingerprint');
+                fp.appendChild(msfpEl('div', 'msfpTileLabel', 'Fingerprint'));
+                fp.appendChild(msfpEl('div', 'msfpFingerprint', m.fingerprint));
+                msfpForm(m.name || 'A server', msfpRoles[m.role] + ' of "' + g.name + '". Block is yours alone, and nobody is told. Ban puts it out of the group for everyone, and tells it why.', [stack, fp], null, null);
             }
 
             // What this server shares with a group and its limits, as fields
@@ -1727,9 +1941,9 @@
                 var unknownHint = msfpLine('In the libraries ticked above, with every member. Such a title goes with its name, year and image as this server has them. Off by default.', 'fieldDescription');
                 var limits = msfpLimitFields(pool || {}, true);
                 return {
-                    nodes: [msfpLine('You share with it', 'msfpDialogLabel'),
+                    nodes: [msfpLine('You share with it', 'msfpSectionTitle'),
                         msfpLine("Its members see the films and series of these libraries known to TMDB or TheTVDB, with their files' technical facts, never file names or paths.", 'fieldDescription'),
-                        libs, unknown, unknownHint, msfpLine('What its members may use here', 'msfpDialogLabel')].concat(limits.nodes),
+                        libs, unknown, unknownHint, msfpLine('What its members may use here', 'msfpSectionTitle')].concat(limits.nodes),
                     read: function () {
                         var p = limits.read();
                         if (!p) return null;
@@ -1737,7 +1951,7 @@
                     }
                 };
             }
-            var msfpLimitsProblem = 'Streams go from 0 to 50, conversions from 0 to the streams, the bitrate and download speed caps from 0 to 1,000,000, downloads at once from 0 to 1,000, downloads a day from 0 to 10,000, scans a day from 0 to 1,000,000, and a scan from 4 to 1,024 MiB (empty: 4).';
+            var msfpLimitsProblem = 'Streams go from 0 to 50, transcodes from 0 to the streams, the bitrate and download speed caps from 0 to 1,000,000, downloads at once from 0 to 1,000, downloads a day from 0 to 10,000, scans a day from 0 to 1,000,000, and a scan from 4 to 1,024 MiB (empty: 4).';
 
             document.querySelector('#MsfpCreateGroup').addEventListener('click', function () {
                 ApiClient.getJSON(ApiClient.getUrl('Msfp/Libraries')).then(function (libraries) {
@@ -1758,7 +1972,7 @@
                                 msfpMessage('Group "' + g.name + '" created. Invite servers to it.');
                             });
                         });
-                }, function () { msfpMessage("This server's libraries could not be read."); });
+                }, function () { msfpMessage("This server's libraries could not be read.", true); });
             });
 
             // A group's settings, in one window: what you share with it and its
@@ -1784,12 +1998,12 @@
                     var share = msfpShareFields(sh.libraries, sh.libraries.filter(function (l) { return l.offered; }).map(function (l) { return l.id; }), sh.pool, sh.local);
                     nodes = nodes.concat(share.nodes);
 
-                    nodes.push(msfpLine('You show on your server', 'msfpDialogLabel'),
+                    nodes.push(msfpLine('You show on your server', 'msfpSectionTitle'),
                         msfpLine("Each of its members' libraries, with where its titles go. A server's library has one choice, here and in the server's window.", 'fieldDescription'));
                     var shows = document.createElement('div');
                     var rows = [];
                     members.forEach(function (x) {
-                        shows.appendChild(msfpLine(x.m.name || 'A server', 'msfpSectionTitle'));
+                        shows.appendChild(msfpLine(x.m.name || 'A server', 'msfpSubTitle'));
                         if (!x.libs) {
                             shows.appendChild(msfpText("You aren't paired with it yet."));
                             return;
@@ -1801,13 +2015,12 @@
                     if (!members.length) shows.appendChild(msfpText('No other member yet.'));
                     nodes.push(shows);
                     var trusted = msfpChoice('checkbox', '', 'trusted', !!g.trusted, 'Trusted for users with a parental limit');
-                    trusted.style.marginTop = '1.5em';
+                    trusted.classList.add('msfpSpaced');
                     nodes.push(trusted, msfpLine("Off: users with a maximum parental rating see nothing the servers of this group hold, unless you trust one on its own. On: they see their titles that have a rating within their limit; one with no rating yet stays hidden from them. Off by default.", 'fieldDescription'));
 
                     var accept = msfpChoice('checkbox', '', 'accept', g.accept, 'Automatically accept new members');
-                    accept.style.marginTop = '1.5em';
-                    var acceptHint = msfpLine('Off: each new member waits for you to confirm it. On: this server pairs with it at once. Each member chooses for itself.', 'fieldDescription');
-                    acceptHint.style.marginBottom = '1.5em';
+                    accept.classList.add('msfpSpaced');
+                    var acceptHint = msfpLine('Off: each new member waits for you to confirm it. On: this server pairs with it at once. Each member chooses for itself.', 'fieldDescription msfpSpacedBelow');
                     nodes.push(accept, acceptHint);
 
                     var cap = msfpField('Invites a day, for each inviter', '<input type="number" is="emby-input" min="1" max="100" step="1" />', "How many servers each admin may bring in a day, so an invite that leaks can't flood the group. 1 to 100.");
@@ -1832,7 +2045,7 @@
                         }
                         return Promise.all(steps).then(function () { msfpLoad(); });
                     });
-                }, function () { msfpMessage("The group's settings could not be read."); });
+                }, function () { msfpMessage("The group's settings could not be read.", true); });
             }
 
             function msfpBan(g, m) {
@@ -1852,10 +2065,10 @@
                 var only = g.links.filter(function (l) { return l.only; });
                 only.forEach(function (l) { list.appendChild(msfpChoice('checkbox', '', l.peer, false, l.name)); });
                 if (only.length) {
-                    nodes.push(msfpLine('Stay paired with', 'msfpDialogLabel'), list,
+                    nodes.push(msfpLine('Stay paired with', 'msfpSubTitle'), list,
                         msfpButton('Tick all', function () { list.querySelectorAll('input').forEach(function (b) { b.checked = true; }); }));
                 }
-                msfpForm('Leave "' + g.name + '"', only.length ? 'You are paired with these servers only through the group: leaving unpairs you from them. Tick those you want to stay paired with; their owners are asked first.' :
+                msfpForm('Leave "' + g.name + '"', only.length ? 'You are paired with these servers only through the group: leaving unpairs you from them. Tick those you want to stay paired with; their operators are asked first.' :
                     'The servers you are also paired with directly, or through another group, stay paired.',
                     nodes, 'Leave', function () {
                         var ask = Array.prototype.map.call(list.querySelectorAll('input:checked'), function (b) { return b.value; });
@@ -1894,8 +2107,8 @@
                 var hours = msfpField('Works for', '<select is="emby-select" class="emby-select-withcolor emby-select"><option value="1">1 hour</option><option value="24" selected>1 day</option><option value="72">3 days</option><option value="168">1 week</option><option value="720">30 days</option></select>');
                 var nodes = group ? [note, uses, hours] : [note, hours];
                 msfpForm(group ? 'Invite to "' + msfpGroupName(group) + '"' : 'Invite a server',
-                    group ? "The server's owner uses it on their server; you accept it, after comparing fingerprints, and it joins the group."
-                        : "The server's owner uses it on their server; you accept it, after comparing fingerprints, and you share with each other one by one.",
+                    group ? "The server's operator uses it on their server; you accept it, after comparing fingerprints, and it joins the group."
+                        : "The server's operator uses it on their server; you accept it, after comparing fingerprints, and you share with each other one by one.",
                     nodes, 'Make the invite', function () {
                         var body = { note: note.querySelector('input').value.trim(), group: group || '', uses: group ? (parseInt(uses.querySelector('input').value, 10) || 1) : 1, hours: parseInt(hours.querySelector('select').value, 10) };
                         return msfpPost('Msfp/Codes', body).then(function (r) {
@@ -1909,10 +2122,10 @@
             // An invite, ready to copy; Copy again from the invites list later.
             function msfpShowCode(code, text) {
                 setTimeout(function () {
-                    var box = msfpField('Invite', '<textarea is="emby-textarea" class="emby-textarea msfpMono" rows="4" readonly style="width:100%"></textarea>', text);
+                    var box = msfpField('Invite', '<textarea is="emby-textarea" class="emby-textarea msfpMono" rows="4" readonly></textarea>', text);
                     box.querySelector('textarea').value = code;
-                    var copy = msfpButton('Copy', function () { msfpCopy(code, 'Invite copied: send it to the other server\'s owner.'); });
-                    msfpForm('Your invite', 'Send it to the other server\'s owner however you like. Compare fingerprints with them by phone or another way you trust before you accept their server.', [box, copy], null, null);
+                    var copy = msfpPrimary('Copy', function () { msfpCopy(code, 'Invite copied: send it to the other server\'s operator.'); });
+                    msfpForm('Your invite', 'Send it to the other server\'s operator however you like. Compare fingerprints with them by phone or another way you trust before you accept their server.', [box, copy], null, null);
                     box.querySelector('textarea').select();
                 }, 0);
             }

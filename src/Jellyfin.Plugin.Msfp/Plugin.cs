@@ -55,6 +55,10 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             {
                 Name = Name,
                 EmbeddedResourcePath = string.Format(CultureInfo.InvariantCulture, "{0}.Configuration.configPage.html", GetType().Namespace),
+                // Its own entry in the dashboard's menu, as well as under Plugins.
+                EnableInMainMenu = true,
+                DisplayName = Name,
+                MenuIcon = "hub",
             },
         ];
     }

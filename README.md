@@ -37,7 +37,7 @@ Titles you already have aren't duplicated. Films and series are shared once iden
 Federation doesn't mean giving someone access to your server. You decide exactly what other servers can see and how much of your resources they can use.
 
 - **Choose what you share.** Select which libraries are available to each server or an entire group. Nothing is shared until you explicitly allow it.
-- **Control access.** A server you pair with directly is accepted only after you verify its fingerprint with its owner; in a group, the group vouches for its members. You can disconnect a server, leave a group or block another server at any time.
+- **Control access.** A server you pair with directly is accepted only after you verify its fingerprint with its operator; in a group, the group vouches for its members. You can disconnect a server, leave a group or block another server at any time.
 - **Set resource limits.** Configure simultaneous streams, transcoding sessions and bitrate. Your own users always take priority: friends' streams won't cause your own users to be refused.
 - **Keep viewers private.** The other server sees the metadata of the libraries you share, including language and picture quality information. It doesn't get access to your files, folders or users. When someone watches one of your titles, your server knows which remote server is streaming it, but not which individual user.
 
@@ -51,7 +51,7 @@ A home internet connection with limited upload bandwidth may restrict how many p
 
 Getting started with a friend is straightforward:
 
-1. **Pair your servers.** One of you generates a pairing code and sends it to the other. The receiving server uses the code to initiate the connection, and the owner accepts it after verifying the server's fingerprint.
+1. **Pair your servers.** One of you generates a pairing code and sends it to the other. The receiving server uses the code to initiate the connection, and the operator accepts it after verifying the server's fingerprint.
 2. **Choose what to share.** Each server independently decides which libraries the other is allowed to see.
 3. **Browse your libraries.** Shared films and series appear among your own, in your films and series libraries. A series you have in part shows once, with their episodes in it.
 4. **Press play.** Your Jellyfin server reads the file from your friend's server and plays it to your users as it would a file of your own, converting it here when their device needs it. They only communicate with your server, and the remote server never learns their identities.
@@ -82,7 +82,7 @@ Restart Jellyfin. Future updates will be available through the same catalog.
 
 ### 2. Configure your server
 
-Open **Dashboard → Plugins → MSFP Federation**.
+Open **MSFP Federation** in the dashboard's menu (it is also under **Dashboard → Plugins**).
 
 Under **Settings**, configure:
 
@@ -90,19 +90,19 @@ Under **Settings**, configure:
 - **This server's name:** An optional name that your friends will see.
 - **Transcodes at once:** The maximum number of simultaneous conversions allowed on your server, shared between your own users and remote viewers. The default is 2. Set it to 0 to prevent remote viewers from using transcoding.
 - **Burn subtitles into the picture for paired servers:** Lets a paired server ask for subtitles drawn into the picture, which costs a conversion. Off by default.
-- **Play paired servers' theme songs and videos:** Their titles' themes play on a title's page, as your own do. Each one is a playback on the paired server, which so learns which page was opened. Off by default.
+- **Play paired servers' theme songs and videos:** Their titles' themes play on a title's page, as your own do. Each one is a playback on the paired server, so that server learns which title's page was opened. Off by default.
 
 Save your settings. The **This server** tab displays your server's fingerprint, which identifies it to other servers.
 
 ### 3. Pair with a friend
 
-Under **Individual**, one of you clicks **Invite a server** and sends the generated code to the other.
+Under **Individual**, one of you clicks **Invite a server** and sends the invite to the other.
 
-The other server clicks **Use a code** and enters it. The code's destination and details are displayed before proceeding.
+The other server clicks **Use an invite** and enters it. Where the invite leads, and the inviting server's fingerprint, are shown before anything is done.
 
 The server that generated the code will now see the other server as **Waiting for you**.
 
-Before accepting, compare the two servers' fingerprints with their respective owners through a trusted communication channel, such as a phone call. If they match, click **Accept**.
+Click **Accept…**: its fingerprint is shown in large letters. Compare it with the other server's operator through a channel you trust, such as a phone call, and accept only if they read you the same.
 
 Pairing codes are single-use and normally expire after one day. You can change their validity and capacity (up to 100 servers and 30 days).
 
@@ -115,7 +115,7 @@ Once paired, click **Manage…** on the other server's entry to configure sharin
 
 Once you've chosen, your friend's titles appear among your own, in the libraries you chose, and their episodes of a series you have in that series. Your users see them as they see the library they go into: who has access to it sees them, within their parental controls. When you make a new library, the window names the users who can't access all libraries; give them access to it in their Jellyfin library permissions.
 
-A title several of their libraries hold (or one you already have) is shown **only once** by default: in the first library it goes into, yours before the plugin's, and not at all if you have it. Under **Their titles on your server**, you can have it shown in each library it goes into instead; a user who sees two of those libraries then finds it twice, each with its own watched state.
+A title several of their libraries hold (or one you already have) is shown **only once** by default: in the first library it goes into, yours before the plugin's, and not at all if you have it. On the **Their titles** tab, you can have it shown in each library it goes into instead; a user who sees two of those libraries then finds it twice, each with its own watched state.
 
 **What each server provides** is listed there too, for you alone: on your users' screens, their titles look like your own.
 
@@ -126,7 +126,7 @@ If you have several friends, groups make managing federation easier.
 Under **Groups**, click **Create a group**. You become its owner.
 
 - **Invite…** generates an invitation code for the group. A server that uses it waits for you to accept it, as with any code; once accepted, it's a member.
-- The new member then asks every other member to pair. Each member answers with **Answer…** or **Open…**: **Pair** or **Refuse**. No fingerprint to compare: the group vouches for its members.
+- The new member then asks every other member to pair. Each member answers with **Answer…** or **Open…**: **Pair…** or **Refuse…**. No fingerprint to compare: the group vouches for its members.
 - **Settings…** configures which libraries you share with the group, where each member's libraries go on your server (as in a server's window), one pool of streams and transcodes for all its members together, and whether your server automatically accepts new members.
 
 Group owners can appoint administrators, designate an heir, manage membership and settings, transfer ownership or dissolve the group.

@@ -26,6 +26,18 @@ into the library its titles were in, so nothing moves and your users
 keep what they watched; a library that wasn't shown is set to not shown,
 and any other waits for your choice.
 
+**A new look for the plugin's page**, now in the dashboard's own menu.
+Every list has the same rows, with a picture for each server and group,
+and the windows the same layout. Questions are asked in the page's own
+window, never the browser's, with a fingerprint to compare shown in
+large letters. Messages appear at the bottom of the screen, above the
+windows too, and an action that fails always says so. "Their titles" is
+a tab of its own (it covers groups too): the libraries waiting for your
+choice, the setting, and each server's titles in a table you can filter.
+The words are the same everywhere: an operator manages a server, you
+send and use invites, transcodes are transcodes, and a server you know
+through a group is invited individually.
+
 **Fixed:**
 - Saving a setting no longer cuts off every playback in progress.
 - The identifications you chose are kept when a library stops being

@@ -30,7 +30,17 @@ public class PairedController : ControllerBase
 
     /// <summary>How many titles there are, and each paired server's libraries waiting for a choice.</summary>
     [HttpGet]
-    public IActionResult Status() => Ok(_standIns.Status);
+    public async Task<IActionResult> Status(CancellationToken ct)
+    {
+        // Before the first pass since Jellyfin started (2 minutes): the
+        // libraries waiting for a choice, worked out now.
+        if (_standIns.Status.Kept == default)
+        {
+            await _standIns.KeepWaitingAsync(ct).ConfigureAwait(false);
+        }
+
+        return Ok(_standIns.Status);
+    }
 
     /// <summary>
     /// The libraries titles can go into, by kind, in the drop-downs' order:
