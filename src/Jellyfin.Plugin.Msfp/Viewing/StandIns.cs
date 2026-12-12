@@ -493,6 +493,7 @@ public sealed class StandIns : IHostedService, IDisposable
     // at the next pass.
     private void Updated(object? sender, ItemChangeEventArgs e)
     {
+        Show(e.Item);
         Rerate(e.Item);
         if (!e.UpdateReason.HasFlag(ItemUpdateType.ImageUpdate)
             || e.Item is not Season season || !PairedSources.IsStandIn(season) || season.Series is not { IsFileProtocol: true, Path: { Length: > 0 } seriesFolder } series)
@@ -971,7 +972,7 @@ public sealed class StandIns : IHostedService, IDisposable
     {
         var identities = _identifier.Identities;
         var pairs = new List<(long, long)>();
-        foreach (var item in _library.GetItemList(new InternalItemsQuery { IncludeItemTypes = [BaseItemKind.Series], Recursive = true }))
+        foreach (var item in _library.GetItemList(new InternalItemsQuery { IncludeItemTypes = [BaseItemKind.Series], Recursive = true, IncludeOwnedItems = true }))
         {
             var standIn = PairedSources.IsStandIn(item);
             var tmdb = (standIn ? null : identities.Of(item.Id)?.Taken) ?? Catalog.JellyfinCatalogSource.TmdbId(item.GetProviderId(MetadataProvider.Tmdb)) ?? 0;
@@ -1150,12 +1151,20 @@ public sealed class StandIns : IHostedService, IDisposable
             Films = x.Value ? films : string.Empty,
             Series = x.Value ? series : string.Empty,
         }));
+        // A server new to the plugin has neither (nor their folder, which
+        // File.Delete doesn't forgive).
         foreach (var file in new[] { wantsFile, Path.Combine(PairedFolder(plugin.DataFolderPath), "libraries.json") })
         {
-            File.Delete(file);
+            if (File.Exists(file))
+            {
+                File.Delete(file);
+            }
         }
 
-        _log.LogInformation("MSFP: each paired server's library now has its own destination: {Count} set as before the update", shown.Count);
+        if (shown.Count > 0)
+        {
+            _log.LogInformation("MSFP: each paired server's library now has its own destination: {Count} set as before the update", shown.Count);
+        }
         foreach (var peer in paired)
         {
             _wants.Apply(peer);
@@ -1178,7 +1187,7 @@ public sealed class StandIns : IHostedService, IDisposable
             }
 
             var under = _library.FindByPath(dirs[0], true) is Folder folder
-                ? _library.GetItemList(new InternalItemsQuery { AncestorIds = [folder.Id], Recursive = true })
+                ? _library.GetItemList(new InternalItemsQuery { AncestorIds = [folder.Id], Recursive = true, IncludeOwnedItems = true })
                 : [];
             if (under.Any(PairedSources.IsStandIn) || under.Any(i => i.IsFileProtocol && !string.IsNullOrEmpty(i.Path)))
             {
@@ -1232,6 +1241,7 @@ public sealed class StandIns : IHostedService, IDisposable
                 }
 
                 movie.PresentationUniqueKey = movie.CreatePresentationUniqueKey();
+                Hide(movie, f.Local is null);
                 _library.CreateItem(movie, library);
                 await movie.ReattachUserDataAsync(ct).ConfigureAwait(false);
                 if (f.Local is null)
@@ -1259,6 +1269,11 @@ public sealed class StandIns : IHostedService, IDisposable
             }
 
             await DescribeAsync(item, library, f.Copy, date, f.Local, ct).ConfigureAwait(false);
+            if (Hide(item, f.Local is null && Unnamed(item)))
+            {
+                await _library.UpdateItemAsync(item, library, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
+            }
+
             kept++;
         }
 
@@ -1347,6 +1362,7 @@ public sealed class StandIns : IHostedService, IDisposable
                         Prepare(episode, parent.Id, date);
                         SetIds(episode, e.Ids);
                         Keys(episode, series);
+                        Hide(episode, Hidden(series));
                         _library.CreateItem(episode, parent);
                         await episode.ReattachUserDataAsync(ct).ConfigureAwait(false);
                         if (w.Local is null)
@@ -1364,6 +1380,7 @@ public sealed class StandIns : IHostedService, IDisposable
                             created.Add(episode.Id);
                         }
 
+                        var shown = Hide(episode, Hidden(series));
                         if (episode.ParentId != parent.Id || episode.SeriesId != series.Id || episode.SeasonId != seasonId)
                         {
                             // Elsewhere (an earlier version's library, the
@@ -1376,7 +1393,7 @@ public sealed class StandIns : IHostedService, IDisposable
                             Keys(episode, series);
                             await MoveAsync(episode, parent, ct).ConfigureAwait(false);
                         }
-                        else if (Keys(episode, series) | unread)
+                        else if (Keys(episode, series) | unread | shown)
                         {
                             await _library.UpdateItemAsync(episode, parent, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
                         }
@@ -1436,7 +1453,7 @@ public sealed class StandIns : IHostedService, IDisposable
         var going = gone.Select(i => i.Id).ToHashSet();
         var keep = false;
         var release = new List<(Episode Episode, BaseItem Parent)>();
-        foreach (var under in _library.GetItemList(new InternalItemsQuery { AncestorIds = [folder.Id], Recursive = true }))
+        foreach (var under in _library.GetItemList(new InternalItemsQuery { AncestorIds = [folder.Id], Recursive = true, IncludeOwnedItems = true }))
         {
             if (going.Contains(under.Id))
             {
@@ -1516,6 +1533,7 @@ public sealed class StandIns : IHostedService, IDisposable
             Prepare(series, library.Id, seriesDate);
             SetIds(series, w);
             series.PresentationUniqueKey = series.CreatePresentationUniqueKey();
+            Hide(series, w.Local is null);
             _library.CreateItem(series, library);
 
             // Made again (its library removed, the old libraries' items
@@ -1536,7 +1554,7 @@ public sealed class StandIns : IHostedService, IDisposable
                 await MoveAsync(series, library, ct).ConfigureAwait(false);
             }
 
-            if (string.IsNullOrEmpty(series.Name) && w.Local is null)
+            if (Unnamed(series) && w.Local is null)
             {
                 created.Add(series.Id);
             }
@@ -1546,6 +1564,11 @@ public sealed class StandIns : IHostedService, IDisposable
         await KeepIdsAsync(series, library, w, ct).ConfigureAwait(false);
         await DescribeLocalAsync(series, library, w.Local, ct).ConfigureAwait(false);
         await DateAsync(series, library, seriesDate, ct).ConfigureAwait(false);
+        if (Hide(series, w.Local is null && Unnamed(series)))
+        {
+            await _library.UpdateItemAsync(series, library, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
+        }
+
         return series;
     }
 
@@ -1614,6 +1637,7 @@ public sealed class StandIns : IHostedService, IDisposable
             }
 
             Keys(s, series);
+            Hide(s, Hidden(series));
 
             // The owner's own images of that season, copied before
             // Jellyfin's first save of the season's writes over them.
@@ -1636,6 +1660,7 @@ public sealed class StandIns : IHostedService, IDisposable
                 s.Name = SeasonName(number);
             }
 
+            var shown = Hide(s, Hidden(series));
             if (s.ParentId != series.Id || s.SeriesId != series.Id)
             {
                 s.SeriesId = series.Id;
@@ -1643,7 +1668,7 @@ public sealed class StandIns : IHostedService, IDisposable
                 Keys(s, series);
                 await MoveAsync(s, series, ct).ConfigureAwait(false);
             }
-            else if ((s.Name != SeasonName(number) && s.Name == Path.GetFileName(seasonPath)) | Keys(s, series) | renumbered)
+            else if ((s.Name != SeasonName(number) && s.Name == Path.GetFileName(seasonPath)) | Keys(s, series) | renumbered | shown)
             {
                 if (s.Name == Path.GetFileName(seasonPath))
                 {
@@ -1666,13 +1691,13 @@ public sealed class StandIns : IHostedService, IDisposable
     // were saved again): users with that library alone wouldn't see them.
     private bool ChildrenBehind(Folder item, Folder parent)
     {
-        var children = _library.GetItemList(new InternalItemsQuery { AncestorIds = [item.Id], Recursive = true });
+        var children = _library.GetItemList(new InternalItemsQuery { AncestorIds = [item.Id], Recursive = true, IncludeOwnedItems = true });
         if (children.Count == 0)
         {
             return false;
         }
 
-        var placed = _library.GetItemList(new InternalItemsQuery { AncestorIds = [parent.Id], ItemIds = children.Select(c => c.Id).ToArray(), Recursive = true }).Count;
+        var placed = _library.GetItemList(new InternalItemsQuery { AncestorIds = [parent.Id], ItemIds = children.Select(c => c.Id).ToArray(), Recursive = true, IncludeOwnedItems = true }).Count;
         return placed < children.Count;
     }
 
@@ -1688,7 +1713,7 @@ public sealed class StandIns : IHostedService, IDisposable
         if (item is Folder folder)
         {
             folder.Children = null;
-            foreach (var child in folder.GetRecursiveChildren().OrderBy(c => c is Season ? 0 : 1))
+            foreach (var child in Under(folder).OrderBy(c => c is Season ? 0 : 1))
             {
                 await _library.UpdateItemAsync(child, child.GetParent() ?? folder, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
             }
@@ -1745,7 +1770,7 @@ public sealed class StandIns : IHostedService, IDisposable
     private static Guid[] AncestorsOf(Destination? within) => within is null ? [] : within.Folders.Select(f => f.Id).ToArray();
 
     private List<Placement.SeasonInfo> SeasonsOf(Series series) =>
-        _library.GetItemList(new InternalItemsQuery { ParentId = series.Id, IncludeItemTypes = [BaseItemKind.Season] })
+        _library.GetItemList(new InternalItemsQuery { ParentId = series.Id, IncludeItemTypes = [BaseItemKind.Season], IncludeOwnedItems = true })
             .OfType<Season>()
             .Select(s => new Placement.SeasonInfo(s.Id, s.IndexNumber, s.IsFileProtocol, PairedSources.IsStandIn(s)))
             .ToList();
@@ -1926,6 +1951,83 @@ public sealed class StandIns : IHostedService, IDisposable
     internal static bool Unnamed(BaseItem item) =>
         string.IsNullOrEmpty(item.Name) || (item.Path is { } p && item.Name == p[(p.LastIndexOf('/') + 1)..]);
 
+    // A paired server's film or series Jellyfin has no details of yet (no
+    // name: a blank card), and the seasons and episodes of such a series:
+    // hidden from users until they come (decision of 2026-12-12). Jellyfin
+    // leaves out of every listing (browsing, search, home rows, counts) an
+    // item with an owner and no extra type, as it does a film's alternate
+    // version; the owner here is Jellyfin's root folder, which is always
+    // there (the database wants the owner to exist) and which nothing of
+    // Jellyfin's counts the extras of. The item stays in its library, whose
+    // settings (language, fetchers) Jellyfin's lookup of it follows; scans
+    // leave it alone (a folder's children are read without owned items).
+    // Shown as Jellyfin saves the details (Updated), else at the next pass.
+    private bool Hidden(BaseItem item) => item.OwnerId.Equals(_library.RootFolder.Id);
+
+    // Hidden or shown, as said; true when that changed it (to be saved).
+    // Any other owner (an extra's) stays.
+    private bool Hide(BaseItem item, bool hidden)
+    {
+        if (hidden == Hidden(item) || (hidden && !item.OwnerId.Equals(Guid.Empty)))
+        {
+            return false;
+        }
+
+        item.OwnerId = hidden ? _library.RootFolder.Id : Guid.Empty;
+        return true;
+    }
+
+    // Everything under a folder, hidden items included.
+    private IReadOnlyList<BaseItem> Under(Folder folder) =>
+        _library.GetItemList(new InternalItemsQuery { AncestorIds = [folder.Id], Recursive = true, IncludeOwnedItems = true });
+
+    // A hidden film or series just saved with its details: shown, a
+    // series' seasons and episodes first (it isn't seen empty).
+    private void Show(BaseItem item)
+    {
+        if (item is not (Movie or Series) || Unnamed(item) || !PairedSources.IsStandIn(item) || !Hidden(item))
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (item is Series series)
+                {
+                    foreach (var under in Under(series).Where(PairedSources.IsStandIn).OrderBy(i => i is Season ? 0 : 1))
+                    {
+                        if (Hide(under, false))
+                        {
+                            // Made while the series had no name, theirs to come with their own lookup.
+                            switch (under)
+                            {
+                                case Season s:
+                                    s.SeriesName = series.Name;
+                                    break;
+                                case Episode e:
+                                    e.SeriesName = series.Name;
+                                    break;
+                            }
+
+                            await _library.UpdateItemAsync(under, under.GetParent() ?? series, ItemUpdateType.MetadataEdit, CancellationToken.None).ConfigureAwait(false);
+                        }
+                    }
+                }
+
+                if (Hide(item, false) && item.GetParent() is { } parent)
+                {
+                    await _library.UpdateItemAsync(item, parent, ItemUpdateType.MetadataEdit, CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "MSFP: a paired server's title couldn't be shown once its details came (the next pass does it)");
+            }
+        });
+    }
+
     // A local series' episode has no name of its own: its numbers name it (MSFP video section 3.10).
     private static string EpisodeName(WantedEpisode e) =>
         string.Create(System.Globalization.CultureInfo.InvariantCulture, $"S{e.Season:00}E{e.Episode:00}");
@@ -1939,6 +2041,7 @@ public sealed class StandIns : IHostedService, IDisposable
         {
             Recursive = true,
             IncludeItemTypes = kinds,
+            IncludeOwnedItems = true,
         }))
         {
             if (PairedSources.IsStandIn(item))

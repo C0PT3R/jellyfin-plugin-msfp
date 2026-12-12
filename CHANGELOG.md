@@ -4,7 +4,7 @@ What changed in each release of MSFP Federation for Jellyfin, for the
 owners of the servers it runs on. Each release's notes on GitHub are its
 section here.
 
-## Unreleased
+## 0.13.0 (2026-12-11)
 
 **You choose where each paired server's library goes.** Every library a
 paired server offers is now read, and listed in its window (and a
@@ -25,6 +25,16 @@ At the first start after the update, each library shown before goes on
 into the library its titles were in, so nothing moves and your users
 keep what they watched; a library that wasn't shown is set to not shown,
 and any other waits for your choice.
+
+Going back to 0.12 keeps your users' titles, what they watched and
+playback, but not your choices: 0.12 then shows every library the
+paired servers offer, until you untick them again on its page, and each
+title only once. Coming back to 0.13 restores your choices.
+
+**A paired server's title shows once Jellyfin has its details**, its
+name and pictures, instead of as a blank card until then. Jellyfin looks
+titles up one at a time: when thousands arrive at once, they appear over
+a few hours, the first within minutes.
 
 **A new look for the plugin's page**, now in the dashboard's own menu.
 Every list has the same rows, with a picture for each server and group,

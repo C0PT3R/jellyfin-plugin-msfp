@@ -516,6 +516,16 @@ Each stand-in:
   series' (episodes are placed by the `place` the catalog gives, never
   the peer's numbering). A local title gets its owner's name, year and
   image (re-encoded), never looked up elsewhere.
+- **Hidden until its metadata comes** (since 0.13.0): a film or a series
+  with no name yet, with the seasons and episodes of such a series, is
+  owned by Jellyfin's root folder. Jellyfin leaves an owned item that
+  isn't an extra out of every listing (browsing, search, home rows,
+  counts), as it does a film's alternate version; the item stays in its
+  library, so its lookup follows that library's settings, and scans leave
+  it alone (a folder's children are read without owned items). It loses
+  the owner when Jellyfin saves it with a name, else at the next pass.
+  Jellyfin still lists owned items in "continue watching" and under the
+  stream filters (HD, 4K, 3D, subtitles, audio language).
 - **One source per copy** of the paired server chosen for the title (the
   one with the best copy), best first, each with its streams written as
   Jellyfin's own probe of the file would write them (codecs, profile and

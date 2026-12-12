@@ -1,7 +1,7 @@
 ---
 name: "MSFP Federation"
 guid: "505184bf-b92c-487f-a406-bf6b3570fb7f"
-version: "0.12.0.0"
+version: "0.13.0.0"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Federate Jellyfin servers over MSFP, the Media Server Federation Protocol"
@@ -17,8 +17,10 @@ artifacts:
 - "Msfp.Describe.dll"
 - "BouncyCastle.Cryptography.dll"
 changelog: >
-  Paired servers' titles go into your own libraries, your users' marks
-  kept. Users with a parental limit see a paired server's titles only
-  once you trust it (off by default: they see none after the update) and
-  only rated ones. On MSFP Media version 0 (msfp-dotnet 0.11.0-preview):
-  update every server you pair with. Jellyfin 12.0 or later.
+  You choose where each paired server's library goes: one of your
+  libraries, one the plugin makes, a new one, or not shown; a new library
+  waits for your choice. A title several libraries hold shows once, or in
+  each (a setting). A paired title shows once Jellyfin has its details,
+  never as a blank card. A new look for the plugin's page, in the dashboard's
+  menu. Fixes: saving a setting no longer cuts off playbacks; uninstalling
+  takes paired titles out. Jellyfin 12.0 or later.
