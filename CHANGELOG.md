@@ -4,7 +4,7 @@ What changed in each release of MSFP Federation for Jellyfin, for the
 owners of the servers it runs on. Each release's notes on GitHub are its
 section here.
 
-## 0.13.0 (2026-12-11)
+## 0.13.0 (2026-12-12)
 
 **You choose where each paired server's library goes.** Every library a
 paired server offers is now read, and listed in its window (and a
