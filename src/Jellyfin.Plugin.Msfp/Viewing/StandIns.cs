@@ -495,6 +495,11 @@ public sealed class StandIns : IHostedService, IDisposable
     {
         Show(e.Item);
         Rerate(e.Item);
+        if (e.UpdateReason.HasFlag(ItemUpdateType.MetadataDownload) && PairedSources.IsStandIn(e.Item))
+        {
+            MetadataCame(e.Item);
+        }
+
         if (!e.UpdateReason.HasFlag(ItemUpdateType.ImageUpdate)
             || e.Item is not Season season || !PairedSources.IsStandIn(season) || season.Series is not { IsFileProtocol: true, Path: { Length: > 0 } seriesFolder } series)
         {
@@ -1243,7 +1248,7 @@ public sealed class StandIns : IHostedService, IDisposable
                 movie.PresentationUniqueKey = movie.CreatePresentationUniqueKey();
                 Hide(movie, f.Local is null);
                 _library.CreateItem(movie, library);
-                await movie.ReattachUserDataAsync(ct).ConfigureAwait(false);
+                await GiveBackAsync(movie, ct).ConfigureAwait(false);
                 if (f.Local is null)
                 {
                     created.Add(movie.Id);
@@ -1364,7 +1369,7 @@ public sealed class StandIns : IHostedService, IDisposable
                         Keys(episode, series);
                         Hide(episode, Hidden(series));
                         _library.CreateItem(episode, parent);
-                        await episode.ReattachUserDataAsync(ct).ConfigureAwait(false);
+                        await GiveBackAsync(episode, ct).ConfigureAwait(false);
                         if (w.Local is null)
                         {
                             created.Add(episode.Id);
@@ -1538,7 +1543,7 @@ public sealed class StandIns : IHostedService, IDisposable
 
             // Made again (its library removed, the old libraries' items
             // deleted by a scan): its users' favourites back.
-            await series.ReattachUserDataAsync(ct).ConfigureAwait(false);
+            await GiveBackAsync(series, ct).ConfigureAwait(false);
             if (w.Local is null)
             {
                 created.Add(series.Id);
@@ -1643,7 +1648,7 @@ public sealed class StandIns : IHostedService, IDisposable
             // Jellyfin's first save of the season's writes over them.
             await KeepSeasonImagesAsync(s, series, number, ct).ConfigureAwait(false);
             _library.CreateItem(s, series);
-            await s.ReattachUserDataAsync(ct).ConfigureAwait(false);
+            await GiveBackAsync(s, ct).ConfigureAwait(false);
             if (w.Local is null)
             {
                 created.Add(s.Id);
@@ -2219,9 +2224,30 @@ public sealed class StandIns : IHostedService, IDisposable
             series.SetProviderId(MetadataProvider.Tvdb, Wanted.Number(w.Tvdb));
         }
 
+        if (w.Local is null && w.Ids.TryGetValue("imdb", out var imdb) && string.IsNullOrEmpty(series.GetProviderId(MetadataProvider.Imdb)))
+        {
+            series.SetProviderId(MetadataProvider.Imdb, imdb);
+        }
+
         if (before != string.Join(',', series.ProviderIds.OrderBy(p => p.Key).Select(p => p.Key + "=" + p.Value)))
         {
             await _library.UpdateItemAsync(series, parent, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
+
+            // New keys for its user data and its seasons' and episodes'
+            // (TheTVDB's, IMDb's): what users had under them back.
+            // A user's row of a key the item already has merged into it
+            // first, as in RemoveAsync. One item failing stops nothing else.
+            foreach (var item in _library.GetItemList(new InternalItemsQuery { AncestorIds = [series.Id], Recursive = true }).Prepend(series))
+            {
+                try
+                {
+                    await GiveBackAsync(item, ct).ConfigureAwait(false);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    _log.LogWarning(e, "MSFP: what users did with {Name} couldn't be given back to its stand-in", item.Name);
+                }
+            }
         }
     }
 
@@ -2484,15 +2510,7 @@ public sealed class StandIns : IHostedService, IDisposable
                 // fail whole on it. One item failing stops nothing else.
                 try
                 {
-                    await UserDataMerge.MergeClashesAsync(_db, held.Id, held.GetUserDataKeys().ToArray(), ct).ConfigureAwait(false);
-                    await held.ReattachUserDataAsync(ct).ConfigureAwait(false);
-                    foreach (var userId in (held.UserData ?? []).Select(d => d.UserId).Distinct())
-                    {
-                        if (_users.GetUserById(userId) is { } user && _userData.GetUserData(user, held) is { } data)
-                        {
-                            _userData.SaveUserData(user, held, data, UserDataSaveReason.Import, ct);
-                        }
-                    }
+                    await GiveBackAsync(held, ct).ConfigureAwait(false);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
@@ -2500,6 +2518,69 @@ public sealed class StandIns : IHostedService, IDisposable
                 }
             }
         }
+    }
+
+    // What users did with an item, kept detached under its keys (the item
+    // gone, or its keys new): back on it, a detached row clashing with one
+    // of its own merged into it first (UserDataMerge). Then shown at once:
+    // Jellyfin answers from a cache of each user's data of an item, by
+    // user and item ID, which keeps what it held before (a stand-in made
+    // again has its old ID; Jellyfin's own reattaching, at an item's first
+    // metadata, leaves the cache as it was): a user's data saved again
+    // where the cache differs from it, as Jellyfin saves user data.
+    private async Task GiveBackAsync(BaseItem item, CancellationToken ct)
+    {
+        var held = _library.GetItemById(item.Id) ?? item;
+        await UserDataMerge.MergeClashesAsync(_db, held.Id, held.GetUserDataKeys().ToArray(), ct).ConfigureAwait(false);
+        await held.ReattachUserDataAsync(ct).ConfigureAwait(false);
+        if (!ReferenceEquals(held, item))
+        {
+            item.UserData = held.UserData;
+        }
+
+        foreach (var userId in (held.UserData ?? []).Select(d => d.UserId).Distinct().ToList())
+        {
+            // Never over a later play (one going on now, a newer row).
+            if (_users.GetUserById(userId) is { } user && _userData.GetUserData(user, held) is { } data
+                && _userData.GetUserDataBatch([held], user).GetValueOrDefault(held.Id) is var shown
+                && !Same(shown, data) && !((shown?.LastPlayedDate ?? DateTime.MinValue) > (data.LastPlayedDate ?? DateTime.MinValue)))
+            {
+                _userData.SaveUserData(user, held, data, UserDataSaveReason.Import, ct);
+            }
+        }
+    }
+
+    private static bool Same(UserItemData? a, UserItemData b) =>
+        a is not null && a.Played == b.Played && a.PlayCount == b.PlayCount && a.PlaybackPositionTicks == b.PlaybackPositionTicks
+        && a.IsFavorite == b.IsFavorite && a.LastPlayedDate == b.LastPlayedDate && a.Rating == b.Rating && a.Likes == b.Likes
+        && a.AudioStreamIndex == b.AudioStreamIndex && a.SubtitleStreamIndex == b.SubtitleStreamIndex;
+
+    // A stand-in's metadata just saved by Jellyfin, which reattaches its
+    // users' data at its first save (MetadataService) after this event,
+    // under the keys its new IDs give: given back once that is done, shown
+    // at once (GiveBackAsync); a series' seasons and episodes too, whose
+    // keys are the series' (one refreshed before its series had them got
+    // nothing back).
+    private void MetadataCame(BaseItem item)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                var items = item is Series series
+                    ? _library.GetItemList(new InternalItemsQuery { AncestorIds = [series.Id], Recursive = true }).Prepend(series)
+                    : [item];
+                foreach (var i in items)
+                {
+                    await GiveBackAsync(i, CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "MSFP: what users did with {Name} couldn't be given back to its stand-in", item.Name);
+            }
+        });
     }
 
     // New stand-ins get Jellyfin's metadata at once, names included (never
