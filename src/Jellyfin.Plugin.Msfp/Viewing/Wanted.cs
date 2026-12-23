@@ -250,6 +250,22 @@ internal sealed class Wanted
             }
         }
 
+        // A tmdb series joins the tvdb one its ids name, as a tvdb one joins
+        // the tmdb one its ids name; not when TMDB has two series of it.
+        var tmdbOf = all.Where(x => x.Key.Kind == "series" && x.Key.Scheme == Video.SchemeTmdb)
+            .Select(x => (x.Key, Tvdb: Id(x.Title.Ids, "tvdb")))
+            .Where(x => x.Tvdb is not null)
+            .DistinctBy(x => x.Key.Id)
+            .ToList();
+        var tmdbSplit = tmdbOf.CountBy(x => x.Tvdb!.Value).Where(x => x.Value > 1).Select(x => x.Key).ToHashSet();
+        foreach (var (k, tvdbOf) in tmdbOf)
+        {
+            if (tvdbOf is { } tvdb && !tmdbSplit.Contains(tvdb) && groups.Has("tvdb:" + Number(tvdb)) && groups.Has(Node(k)))
+            {
+                groups.Join(Node(k), "tvdb:" + Number(tvdb));
+            }
+        }
+
         foreach (var (tmdb, tvdb) in links ?? new Dictionary<long, long>())
         {
             if (groups.Has("tmdb:" + Number(tmdb)) && groups.Has("tvdb:" + Number(tvdb)))
@@ -291,9 +307,12 @@ internal sealed class Wanted
             film.Copy.Add(peer, t);
         }
 
-        // A tvdb series' own IDs (imdb), for the group.
+        // A series' own IDs (imdb, a tmdb series' tvdb), for the group:
+        // Jellyfin keys a series' and its episodes' user data by TheTVDB's
+        // and IMDb's IDs only, never TMDB's, so a stand-in without them
+        // gets back none of its seasons' and episodes' history.
         var seriesIds = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
-        foreach (var (_, t, k) in all.Where(x => x.Key.Kind == "series" && x.Key.Scheme == Video.SchemeTvdb))
+        foreach (var (_, t, k) in all.Where(x => x.Key.Kind == "series" && x.Key.Scheme is Video.SchemeTvdb or Video.SchemeTmdb))
         {
             var ids = Ensure(seriesIds, groups.Root(Node(k)));
             foreach (var (scheme, value) in t.Ids ?? [])
@@ -301,6 +320,11 @@ internal sealed class Wanted
                 ids.TryAdd(scheme, value);
             }
         }
+
+        // How many groups name each tvdb and imdb ID: one named by more
+        // isn't given to any (their stand-ins would share their users' data).
+        var named = seriesIds.Values.SelectMany(x => x.Where(i => i.Key is "tvdb" or "imdb").Select(i => (i.Key, i.Value)))
+            .CountBy(x => x).ToDictionary();
 
         var locals = new Dictionary<string, LocalTitle>(StringComparer.Ordinal);
         foreach (var (peer, t, k) in all.Where(x => x.Key.Kind == "series" && x.Key.Scheme == Video.SchemeLocal))
@@ -338,6 +362,14 @@ internal sealed class Wanted
             if (!groupIds.TryGetValue(root, out var gi))
             {
                 gi = Ids(groups.Members(root));
+                // Its tvdb ID, unless another group has or names it too
+                // (their stand-ins would share their users' data).
+                if (gi.Tvdb == 0 && seriesIds.TryGetValue(root, out var own) && Id(own, "tvdb") is { } tvdb
+                    && !groups.Has("tvdb:" + Number(tvdb)) && named[("tvdb", own["tvdb"])] == 1)
+                {
+                    gi.Tvdb = tvdb;
+                }
+
                 groupIds[root] = gi;
             }
 
@@ -390,6 +422,11 @@ internal sealed class Wanted
             {
                 foreach (var (scheme, value) in sids)
                 {
+                    if (scheme == "imdb" && named[(scheme, value)] > 1)
+                    {
+                        continue;
+                    }
+
                     series.Ids.TryAdd(scheme, value);
                 }
             }

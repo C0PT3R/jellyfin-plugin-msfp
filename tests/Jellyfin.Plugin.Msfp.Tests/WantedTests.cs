@@ -164,6 +164,53 @@ public class WantedTests
         Assert.Contains("msfp://paired/series/tvdb/81189/s1/e5", s.Episodes.Keys);
     }
 
+    // Jellyfin keys a series' and its episodes' user data by TheTVDB's and
+    // IMDb's IDs, never TMDB's: a tmdb series takes the ones its ids name,
+    // or none of its episodes' history comes back to the stand-ins.
+    [Fact]
+    public void ATmdbSeriesTakesTheTvdbAndImdbIdsItsIdsName()
+    {
+        var w = Of(("a",
+        [
+            T("series/tmdb/70523", ids: new() { ["tvdb"] = "334824", ["imdb"] = "tt5753856" }),
+            T("series/tmdb/70523/e1300000", place: new Place { Season = 1, Episode = 1 }),
+        ]));
+        var s = Assert.Single(w.Series.Values);
+        Assert.Equal(("msfp://paired/series/tmdb/70523", 70523L, 334824L, "tt5753856"), (s.Path, s.Tmdb, s.Tvdb, s.Ids["imdb"]));
+    }
+
+    // A tmdb series naming the TheTVDB ID another server keys its series
+    // by is that series; two tmdb series naming the same one get none
+    // (their stand-ins would share their users' data).
+    [Fact]
+    public void ATmdbSeriesJoinsTheTvdbOneItsIdsName()
+    {
+        var w = Of(
+            ("a", [T("series/tmdb/70523", ids: new() { ["tvdb"] = "334824" }), T("series/tmdb/70523/e1300000", place: new Place { Season = 1, Episode = 1 })]),
+            ("b", [T("series/tvdb/334824"), T("series/tvdb/334824/s1/e2")]));
+        var s = Assert.Single(w.Series.Values);
+        Assert.Equal((70523L, 334824L, 2), (s.Tmdb, s.Tvdb, s.Episodes.Count));
+
+        var two = Of(("a",
+        [
+            T("series/tmdb/1", ids: new() { ["tvdb"] = "9" }), T("series/tmdb/1/e10", place: new Place { Season = 1, Episode = 1 }),
+            T("series/tmdb/2", ids: new() { ["tvdb"] = "9" }), T("series/tmdb/2/e20", place: new Place { Season = 1, Episode = 1 }),
+        ]));
+        Assert.Equal([0L, 0L], two.Series.Values.Select(x => x.Tvdb));
+
+        // Not joined to another server's tvdb series either, nor sharing an IMDb ID.
+        var three = Of(
+            ("a",
+            [
+                T("series/tmdb/1", ids: new() { ["tvdb"] = "9", ["imdb"] = "tt9" }), T("series/tmdb/1/e10", place: new Place { Season = 1, Episode = 1 }),
+                T("series/tmdb/2", ids: new() { ["tvdb"] = "9", ["imdb"] = "tt9" }), T("series/tmdb/2/e20", place: new Place { Season = 1, Episode = 1 }),
+            ]),
+            ("b", [T("series/tvdb/9"), T("series/tvdb/9/s1/e2")]));
+        Assert.Equal(3, three.Series.Count);
+        Assert.DoesNotContain(three.Series.Values, x => x.Ids.ContainsKey("imdb"));
+        Assert.Equal([0L, 0L], three.Series.Values.Where(x => x.Tmdb > 0).Select(x => x.Tvdb));
+    }
+
     [Fact]
     public void AbsoluteNumbersInTheFirstSeason()
     {
