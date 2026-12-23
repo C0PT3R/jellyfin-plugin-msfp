@@ -4,6 +4,22 @@ What changed in each release of MSFP Federation for Jellyfin, for the
 owners of the servers it runs on. Each release's notes on GitHub are its
 section here.
 
+## 0.13.1 (2026-12-23)
+
+**Fixed:** when a paired server's series took the place of your own (its
+library removed from Jellyfin), your users' favourites of its seasons and
+what they watched of its episodes didn't come back: the paired series
+had only its TMDB ID, and Jellyfin keeps users' data of a series and its
+episodes under TheTVDB's and IMDb's IDs. Paired series now have them.
+Films and series favourites were never affected.
+
+**Fixed:** what came back from a title that went showed only after
+Jellyfin restarted. It now shows at once.
+
+If you already switched with 0.13.0, the lost data is still kept by
+Jellyfin: after the update, "Refresh metadata" with "Search for missing
+metadata" on each paired series brings it back.
+
 ## 0.13.0 (2026-12-12)
 
 **You choose where each paired server's library goes.** Every library a

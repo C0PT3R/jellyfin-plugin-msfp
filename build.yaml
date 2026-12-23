@@ -1,7 +1,7 @@
 ---
 name: "MSFP Federation"
 guid: "505184bf-b92c-487f-a406-bf6b3570fb7f"
-version: "0.13.0.0"
+version: "0.13.1.0"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Federate Jellyfin servers over MSFP, the Media Server Federation Protocol"
@@ -17,10 +17,8 @@ artifacts:
 - "Msfp.Describe.dll"
 - "BouncyCastle.Cryptography.dll"
 changelog: >
-  You choose where each paired server's library goes: one of your
-  libraries, one the plugin makes, a new one, or not shown; a new library
-  waits for your choice. A title several libraries hold shows once, or in
-  each (a setting). A paired title shows once Jellyfin has its details,
-  never as a blank card. A new look for the plugin's page, in the dashboard's
-  menu. Fixes: saving a setting no longer cuts off playbacks; uninstalling
-  takes paired titles out. Jellyfin 12.0 or later.
+  Fixes: users' favourites of a paired series' seasons and what they
+  watched of its episodes come back when its series replaces yours (it
+  now has TheTVDB's and IMDb's IDs); what comes back shows at once, not
+  after a restart. Switched with 0.13.0? "Search for missing metadata" on
+  each paired series brings the lost data back. Jellyfin 12.0 or later.
