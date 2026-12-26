@@ -18,7 +18,7 @@ The idea is simple: you shouldn't have to run the same software as your friends 
 
 This plugin brings MSFP to Jellyfin. [Overfin](https://github.com/Overfin/server) is another compatible implementation, and other media servers are welcome to join the ecosystem.
 
-See the [MSFP specification](https://github.com/msfp-io/msfp-spec).
+See the [MSFP specification](https://github.com/oshsp/msfp-spec).
 
 ## What you get
 
@@ -153,7 +153,7 @@ This avoids sharing the wrong film or series when folder names are ambiguous or 
 
 ## Learn more
 
-- [MSFP specification](https://github.com/msfp-io/msfp-spec): the protocol itself.
+- [MSFP specification](https://github.com/oshsp/msfp-spec): the protocol itself.
 - [SECURITY.md](SECURITY.md): the plugin's security rules, what paired servers learn, and how to report a vulnerability.
 - [TECHNICAL.md](TECHNICAL.md): building, certificates, reverse proxies and playback architecture.
 - [SPEC-GAPS.md](SPEC-GAPS.md): known protocol gaps and areas for improvement.

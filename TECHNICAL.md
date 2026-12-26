@@ -4,12 +4,12 @@ For people who build, test or review the plugin. The [README](README.md)
 is the plain overview for Jellyfin owners.
 
 The protocol is specified in
-[github.com/msfp-io/msfp-spec](https://github.com/msfp-io/msfp-spec)
+[github.com/oshsp/msfp-spec](https://github.com/oshsp/msfp-spec)
 (version 0, a draft until version 1; numbered 1 before 2026-11-20), and
 the media language it carries (titles, copies, play, the media's forms)
-in [github.com/msfp-io/msfp-media](https://github.com/msfp-io/msfp-media)
+in [github.com/oshsp/msfp-media](https://github.com/oshsp/msfp-media)
 (MSFP Media version 0, also a draft). The protocol's work is done by
-[msfp-dotnet](https://github.com/msfp-io/msfp-dotnet), the MSFP engine for
+[msfp-dotnet](https://github.com/oshsp/msfp-dotnet), the MSFP engine for
 .NET: it signs and checks every call, keeps the pairings, keys, addresses
 and limits, and answers peers. This plugin is the engine's host inside
 Jellyfin: its storage, its routes, the operator's page, and Jellyfin's

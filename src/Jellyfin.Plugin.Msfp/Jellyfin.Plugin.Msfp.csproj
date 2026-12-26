@@ -21,7 +21,7 @@
     <PackageReference Include="SkiaSharp" Version="3.119.4" ExcludeAssets="runtime;native" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
-    <!-- MSFP itself, msfp-dotnet's packages (github.com/msfp-io/msfp-dotnet):
+    <!-- MSFP itself, msfp-dotnet's packages (github.com/oshsp/msfp-dotnet):
          the engine, which brings the protocol (Msfp.Engine.dll,
          Msfp.Protocol.dll) and their Ed25519 (BouncyCastle); all three
          shipped with the plugin. -->

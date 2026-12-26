@@ -8,8 +8,8 @@ How to read them: each rule is one promise that can be checked against the
 code. When the code does something the promise doesn't cover, on purpose,
 it's listed under the rule as an exception or a known limit. The protocol
 itself (pairing, signatures, keys, tickets, which addresses may be called)
-is the work of the [msfp-dotnet](https://github.com/msfp-io/msfp-dotnet)
-engine, which follows the [MSFP specification](https://github.com/msfp-io/msfp-spec);
+is the work of the [msfp-dotnet](https://github.com/oshsp/msfp-dotnet)
+engine, which follows the [MSFP specification](https://github.com/oshsp/msfp-spec);
 these rules are about what the plugin adds around it.
 
 ## Reporting a vulnerability
