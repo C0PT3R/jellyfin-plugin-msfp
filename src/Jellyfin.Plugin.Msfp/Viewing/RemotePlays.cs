@@ -756,7 +756,7 @@ public sealed class RemotePlays : IHostedService, IDisposable
     // Every minute. A play a Jellyfin session is still on is kept and
     // reported to the paired server, paused or not: some clients report
     // seldom while paused, past the paired server's idle limit (twice the
-    // progressSeconds its answer gave, 90 seconds at least: MSFP Media
+    // progressSeconds its answer gave, 90 seconds at least: OMLP
     // playing section 3; the engine reports at that interval). Others, neither reported on nor read for Idle:
     // stopped and dropped; plays never read, dropped after their lapse.
     private void Sweep()
@@ -817,7 +817,7 @@ public sealed class RemotePlays : IHostedService, IDisposable
 
     /// <summary>
     /// Takes a play's live playback away from it, unstopped, for a new play
-    /// that replaces it (MSFP Media playing 2.3): the play's end then stops
+    /// that replaces it (OMLP playing 2.3): the play's end then stops
     /// nothing. Its position in the copy comes with it.
     /// </summary>
     internal (RemotePlayback Playback, long PositionMs)? Detach(PlayToken play)

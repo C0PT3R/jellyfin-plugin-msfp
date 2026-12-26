@@ -113,7 +113,7 @@ internal sealed record EncodersNow(List<string> Video, List<string> Audio, bool 
 /// take now (503 server-busy); a target this server doesn't make (a codec,
 /// a range, a copy, a segment format that can't carry the copy, a subtitle
 /// to burn) is 409 target-refused; the delivery as such, 409
-/// delivery-refused (MSFP Media playing 2.2, step 7). For the baseline
+/// delivery-refused (OMLP playing 2.2, step 7). For the baseline
 /// (no delivery asked, so no target named), a refusal that isn't busy is
 /// 409 not-playable: the source can't serve even the baseline.
 /// </summary>

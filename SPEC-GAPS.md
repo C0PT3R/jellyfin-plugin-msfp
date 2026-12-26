@@ -8,7 +8,7 @@ Since 2026-11-19 the plugin is a host of msfp-dotnet, the MSFP engine for
 .NET, on MSFP version 1 (msfp-spec `9aa6166`), renumbered
 [version 0](https://github.com/oshsp/msfp-spec/tree/main/spec/v0) on 2026-11-20, and revised by proposals 16 and 17
 (copies described by their facts, the delivery named by the viewer's
-server) from 0.11.0, and by proposal 19 from 0.12.0 (MSFP Media, the
+server) from 0.11.0, and by proposal 19 from 0.12.0 (OMLP, the
 language MSFP carries: what was playback, media and music is now MSFP
 Media's playing, fetching and music; the sections cited below are the
 parts' as they stood before it): the protocol is the engine's, and gaps in it are

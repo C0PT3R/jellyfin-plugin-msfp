@@ -7,8 +7,8 @@ The protocol is specified in
 [github.com/oshsp/msfp-spec](https://github.com/oshsp/msfp-spec)
 (version 0, a draft until version 1; numbered 1 before 2026-11-20), and
 the media language it carries (titles, copies, play, the media's forms)
-in [github.com/oshsp/msfp-media](https://github.com/oshsp/msfp-media)
-(MSFP Media version 0, also a draft). The protocol's work is done by
+in [github.com/oshsp/omlp](https://github.com/oshsp/omlp)
+(OMLP version 0, also a draft). The protocol's work is done by
 [msfp-dotnet](https://github.com/oshsp/msfp-dotnet), the MSFP engine for
 .NET: it signs and checks every call, keeps the pairings, keys, addresses
 and limits, and answers peers. This plugin is the engine's host inside
@@ -22,7 +22,7 @@ assumed.
 **Early.** On MSFP's revised version 0 (msfp-spec proposals 16 and 17,
 since 0.11.0; a server on the draft before it, this plugin 0.10 and
 earlier, can't be read until it updates, and its pairing is kept), and
-since 0.12.0 on MSFP Media version 0 as MSFP carries
+since 0.12.0 on OMLP version 0 as MSFP carries
 it (proposal 19; msfp-dotnet 0.11.0-preview in 0.12.0 and 0.13.0; servers on 0.11.x stay
 paired but don't understand this one on every point).
 Built: pairing from the plugin's page (make a code, use one, accept,
@@ -61,8 +61,8 @@ package of the branch passes on 12.2 and 12.4; paired with msfp-go's
 `share-folder` and msfp-dotnet's ShareFolder, their catalogs read and a
 film of each played as a plain file.
 
-On 2026-11-28, with msfp-dotnet 0.10.0-preview (MSFP Media version 0),
-on Jellyfin 12.4: msfp-spec's suite (main, 9fd23bc, with msfp-media
+On 2026-11-28, with msfp-dotnet 0.10.0-preview (OMLP version 0),
+on Jellyfin 12.4: msfp-spec's suite (main, 9fd23bc, with omlp
 beside it, `--watch-changes 180 --watch-pause 150 --load --end`) 169
 passed, 1 failed, 22 skipped: PB27, a SHOULD (a title gone since the
 suite saw it is answered `404 not-found`, not `gone`: the engine answers
@@ -312,7 +312,7 @@ paired server's libraries go, below).
 A peer's viewer plays one of this server's films, episodes or extras from
 the libraries offered to that peer. The engine checks the call, the
 pairing's limits (2 streams and 1 transcode at once by default) and the
-copy, and decides what is served (MSFP Media playing sections 2.2 and
+copy, and decides what is served (OMLP playing sections 2.2 and
 2.7); the plugin makes exactly that, or refuses it before anything
 starts: `target-refused` for a target it doesn't make (a codec, a
 `range`, a `copy` of a picture whose facts aren't read, a segment format

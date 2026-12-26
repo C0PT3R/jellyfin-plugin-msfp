@@ -232,7 +232,7 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
         if (transcode && !_limit.TryTake())
         {
             // A play that replaces one of this peer's transcodes here counts
-            // as it until answered (MSFP Media playing 2.2, step 8): it takes
+            // as it until answered (OMLP playing 2.2, step 8): it takes
             // over the old one's place, given back if this one is refused.
             // The engine names only one of this peer's playbacks (it checks
             // replaces against the peer's ID). One that ended meanwhile gave
@@ -343,7 +343,7 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
     }
 
     /// <inheritdoc />
-    // A report says whether the viewer is paused (MSFP Media playing section 3),
+    // A report says whether the viewer is paused (OMLP playing section 3),
     // shown so on Jellyfin's dashboard. A download's late report (watched
     // offline) has no playback left here.
     public ValueTask ProgressAsync(Report report, CancellationToken ct)
@@ -775,7 +775,7 @@ public sealed partial class JellyfinPlayback : IPlayback, IMedia, IDisposable
 /// <summary>
 /// A transcode's place in the server-wide limit, which one side alone gives
 /// back: the playback when it ends holding it, else the play that took it
-/// over (MSFP Media playing 2.2, step 8). Its state changes atomically, so
+/// over (OMLP playing 2.2, step 8). Its state changes atomically, so
 /// a playback ending while a play replacing it is refused gives its place
 /// once, never twice nor never.
 /// </summary>

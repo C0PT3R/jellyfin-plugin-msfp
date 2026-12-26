@@ -270,7 +270,7 @@ public sealed class HandOverFilter : IAsyncActionFilter
             }
 
             _log.LogInformation("MSFP: audio track {Track} picked while a paired server converts {Key}: played again with it", asked, live.Key);
-            // The new play names the old one (MSFP Media playing 2.3): the
+            // The new play names the old one (OMLP playing 2.3): the
             // paired server ends it when the new one starts, and counts the
             // two as one meanwhile. Closing Jellyfin's live stream then
             // stops nothing there.

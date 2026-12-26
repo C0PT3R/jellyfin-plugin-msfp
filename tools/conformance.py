@@ -18,7 +18,7 @@ JSON_OUT    where the suite writes its report
             Without it, that step is skipped
 
 The suite comes from $MSFP_CONFORMANCE, else ../msfp-spec/conformance;
-MSFP Media's checks, which it runs too, from $MSFP_MEDIA, else msfp-media
+OMLP's checks, which it runs too, from $OMLP, else omlp
 beside msfp-spec (the suite's own --media, given after "--", is read when
 the suite loads: this tool's films folder is --films so as not to be
 taken for it).
@@ -42,7 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.environ.get("MSFP_CONFORMANCE", os.path.join(HERE, "..", "..", "msfp-spec", "conformance")))
 import run  # noqa: E402
 from msfpconf.checks import Suite  # noqa: E402
-from msfpmedia.report import Report  # noqa: E402  (the suite loads msfp-media's package)
+from omlp.report import Report  # noqa: E402  (the suite loads omlp's package)
 
 argv = sys.argv[1:]
 rest = argv[argv.index("--") + 1:] if "--" in argv else []

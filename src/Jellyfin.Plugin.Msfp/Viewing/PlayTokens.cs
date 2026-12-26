@@ -75,7 +75,7 @@ internal sealed class PlayToken
     /// <summary>
     /// The live playback this play replaces (an audio track picked while a
     /// paired server converts), with its position in the copy: ended by the
-    /// paired server when this one starts (MSFP Media playing 2.3), stopped
+    /// paired server when this one starts (OMLP playing 2.3), stopped
     /// here when this one is refused.
     /// </summary>
     public (RemotePlayback Playback, long PositionMs)? Replaced { get; set; }

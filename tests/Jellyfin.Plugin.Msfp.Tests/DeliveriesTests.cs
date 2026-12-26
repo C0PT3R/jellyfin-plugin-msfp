@@ -286,7 +286,7 @@ public class DeliveriesTests
     public void RefusalsAnswerTheirProblems()
     {
         // The delivery as such: delivery-refused; a target the request
-        // names that isn't made here: target-refused (MSFP Media playing
+        // names that isn't made here: target-refused (OMLP playing
         // 2.2, step 7); busy: server-busy, the baseline's included.
         Assert.Equal(MsfpError.DeliveryRefused, new DeliveryRefusedException("made-differs:height-cap").ToMsfp().Code);
         Assert.Equal(MsfpError.DeliveryRefused, new DeliveryRefusedException("no-such-audio").ToMsfp().Code);
