@@ -821,7 +821,7 @@
                         } else if (p.pending && !msfpSet(p.suspended)) {
                             buttons.push(msfpPrimary('Confirm key…', function () {
                                 msfpAsk(p.name + "'s new key", 'Confirm it only if its operator reads you the same fingerprint.', 'Confirm', false, p.pending).then(function () {
-                                    msfpPost('Msfp/Peers/' + key + '/Confirm').then(msfpLoad, msfpFail('The key could not be confirmed.'));
+                                    msfpPost('Msfp/Peers/' + key + '/Confirm', { fingerprint: p.pending }).then(msfpLoad, msfpFail('The key could not be confirmed.'));
                                 });
                             }));
                         }

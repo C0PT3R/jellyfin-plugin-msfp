@@ -114,6 +114,12 @@ public sealed class DestinationsRequest
     public List<LibraryDestination> Choices { get; set; } = new();
 }
 
+/// <summary>The fingerprint of the new key the operator compared.</summary>
+public sealed class ConfirmRequest
+{
+    public string Fingerprint { get; set; } = "";
+}
+
 /// <summary>A pairing's limits, from the operator's page.</summary>
 public sealed class LimitsRequest
 {
@@ -434,10 +440,11 @@ public class AdminController : ControllerBase
         return new { ok = true };
     });
 
-    /// <summary>Accepts a peer's new key, once the operators compared fingerprints.</summary>
+    /// <summary>Accepts a peer's new key, once the operators compared fingerprints: the
+    /// one compared, so a newer key waiting meanwhile isn't confirmed in its place.</summary>
     [HttpPost("Peers/{id}/Confirm")]
-    public Task<ContentResult> Confirm(string id, CancellationToken ct) => Run(async e =>
-        View(await e.ConfirmRotationAsync(id, ct).ConfigureAwait(false)));
+    public Task<ContentResult> Confirm(string id, [FromBody] ConfirmRequest request, CancellationToken ct) => Run(async e =>
+        View(await e.ConfirmRotationAsync(id, request.Fingerprint, ct).ConfigureAwait(false)));
 
     /// <summary>Sets a pairing's limits on what it plays here.</summary>
     [HttpPost("Peers/{id}/Limits")]
