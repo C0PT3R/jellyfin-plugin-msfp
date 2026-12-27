@@ -379,8 +379,8 @@ peers' together. At the limit, a peer's transcode is refused as
 server's own users are never refused, even above it. Direct play and
 remux don't count. 0 gives peers no transcode. A peer's play that
 replaces one of its transcodes here (`replaces`, a new audio track or
-quality) takes that transcode's place until it is answered, as MSFP
-Media playing section 2.2 counts them: it isn't refused for the
+quality) takes that transcode's place until it is answered, as OMLP
+playing section 2.2 counts them: it isn't refused for the
 transcode it frees. The place is given back once, by whichever ends
 last: the old playback when it ends holding it, else the new play when
 it is refused after the old one ended (one state changed atomically).
