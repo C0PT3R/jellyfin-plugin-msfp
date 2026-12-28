@@ -59,6 +59,30 @@ public sealed class LocalImageTests : IDisposable
         return path;
     }
 
+    // A local title's image revision: opaque, the same while the image is,
+    // another once its file is replaced; none without an image.
+    [Fact]
+    public void TheRevisionChangesWithTheImage()
+    {
+        static string? Opaque(string id) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(id)))[..22];
+        static string? Revision(Movie m)
+        {
+            m.Name = "Home Movie";
+            return JellyfinCatalogSource.KeyOf(m, new Identification.TitleIdentity(), Opaque)!.ImageRevision;
+        }
+
+        var path = Png("poster.png", 20, 30);
+        var first = Revision(With(path));
+        Assert.Matches("^[A-Za-z0-9_-]{1,64}$", first);
+        Assert.Equal(first, Revision(With(path)));
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
+        var second = Revision(With(path));
+        Assert.NotEqual(first, second);
+        Assert.NotEqual(second, Revision(With(Png("other.png", 40, 60))));
+        Assert.Null(Revision(new Movie()));
+        Assert.Null(Revision(With(Path.Combine(_dir, "gone.png"))));
+    }
+
     private static uint Crc(byte[] b)
     {
         var c = 0xFFFFFFFFu;

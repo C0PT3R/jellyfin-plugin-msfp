@@ -57,6 +57,29 @@ public class DestinationsTests
         Assert.Equal(["series/tmdb/7/s1/e1"], split["S"].Single().Titles.Select(t => t.Key));
     }
 
+    // OMLP listing 3.5: an extra may be listed under another library than
+    // its film, series or season: it goes where they go all the same.
+    [Fact]
+    public void AnExtraGoesWithItsTitleWhateverItsLibrary()
+    {
+        var split = Destinations.Split(Peers(("a", [
+            T("movie/tmdb/1", "anime"),
+            T("movie/tmdb/1/x/Tr", "docs"),
+            T("series/tmdb/7", "anime"),
+            T("series/tmdb/7/s1", "anime"),
+            T("series/tmdb/7/s1/x/Tr", "docs"),
+            T("movie/tmdb/2", "docs"),
+            T("movie/tmdb/2/x/Tr", "anime"),
+        ])), Choices(
+            ("a", "anime", StandIns.Shelf.Films, "F"),
+            ("a", "anime", StandIns.Shelf.Series, "S"),
+            ("a", "docs", StandIns.Shelf.Films, string.Empty),
+            ("a", "docs", StandIns.Shelf.Series, "Other")));
+        Assert.Equal(["F", "S"], split.Keys.Order());
+        Assert.Equal(["movie/tmdb/1", "movie/tmdb/1/x/Tr"], split["F"].Single().Titles.Select(t => t.Key));
+        Assert.Equal(["series/tmdb/7", "series/tmdb/7/s1", "series/tmdb/7/s1/x/Tr"], split["S"].Single().Titles.Select(t => t.Key));
+    }
+
     [Fact]
     public void ALibraryIsCountedByItsFilmsAndItsSeries()
     {

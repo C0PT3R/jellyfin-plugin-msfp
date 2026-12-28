@@ -1,7 +1,9 @@
 using System;
+using System.Globalization;
 using System.IO;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Model.Entities;
+using Msfp;
 using SkiaSharp;
 
 namespace Jellyfin.Plugin.Msfp.Catalog;
@@ -20,19 +22,45 @@ internal static class LocalImage
     /// <summary>The largest image sent (the engine's bound).</summary>
     public const int MaxBytes = 1 << 20;
 
-    public static byte[]? Of(BaseItem item)
+    /// <summary>
+    /// What tells one image of the item from the next: its file's path, size
+    /// and time. Kept here: a revision is made from it (<see
+    /// cref="MsfpEngine.OpaqueKeyPart"/>). Null for no file.
+    /// </summary>
+    public static string? Stamp(BaseItem item)
     {
-        string? path;
+        if (PathOf(item) is not { } path)
+        {
+            return null;
+        }
+
         try
         {
-            path = item.GetImagePath(ImageType.Primary, 0);
+            var info = new FileInfo(path);
+            return info.Exists ? string.Create(CultureInfo.InvariantCulture, $"{info.Length} {info.LastWriteTimeUtc.Ticks} {path}") : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    // The file of the item's primary image; null for none.
+    private static string? PathOf(BaseItem item)
+    {
+        try
+        {
+            return item.GetImagePath(ImageType.Primary, 0) is { Length: > 0 } path && Path.IsPathFullyQualified(path) ? path : null;
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
             return null;
         }
+    }
 
-        if (string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path))
+    public static byte[]? Of(BaseItem item)
+    {
+        if (PathOf(item) is not { } path)
         {
             return null;
         }

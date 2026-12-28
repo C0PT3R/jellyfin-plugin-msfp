@@ -517,7 +517,13 @@ Each stand-in:
   TheTVDB's for a series Jellyfin places only there): a film's, a
   series' (episodes are placed by the `place` the catalog gives, never
   the peer's numbering). A local title gets its owner's name, year and
-  image (re-encoded), never looked up elsewhere.
+  image (re-encoded), never looked up elsewhere. The image is dropped and
+  fetched again when its `imageRevision` appears, changes or disappears
+  (without one, when the name or year changes): the stand-in keeps the
+  revision it was fetched under in its provider IDs (`msfp-image`). The
+  revision sent of an image of ours is an HMAC of its file's path, size and
+  time. An extra goes where its film, series or season goes, whatever
+  library it is listed under.
 - **Hidden until its metadata comes** (since 0.13.0): a film or a series
   with no name yet, with the seasons and episodes of such a series, is
   owned by Jellyfin's root folder. Jellyfin leaves an owned item that

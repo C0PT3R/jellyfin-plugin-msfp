@@ -2338,8 +2338,9 @@ public sealed class StandIns : IHostedService, IDisposable
     }
 
     // A local title's description, the owner's (MSFP video section 3.10):
-    // its name and year, its image fetched once (re-encoded by the engine),
-    // the item locked so that Jellyfin never looks it up elsewhere.
+    // its name and year, its image (re-encoded by the engine; dropped and
+    // fetched again when it is another, OMLP listing 4.4), the item locked
+    // so that Jellyfin never looks it up elsewhere.
     private async Task DescribeLocalAsync(BaseItem item, BaseItem parent, LocalTitle? local, CancellationToken ct)
     {
         if (local is null)
@@ -2348,7 +2349,8 @@ public sealed class StandIns : IHostedService, IDisposable
         }
 
         int? year = local.Year is >= 1800 and <= 9999 ? local.Year : null;
-        if (item.Name != local.Name || item.ProductionYear != year || !item.IsLocked)
+        var described = item.Name != local.Name || item.ProductionYear != year;
+        if (described || !item.IsLocked)
         {
             item.Name = local.Name;
             item.ProductionYear = year;
@@ -2356,16 +2358,35 @@ public sealed class StandIns : IHostedService, IDisposable
             await _library.UpdateItemAsync(item, parent, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
         }
 
-        if (!local.Image || item.HasImage(ImageType.Primary, 0) || _host.Engine is not { } engine)
+        if (_host.Engine is not { } engine)
+        {
+            return;
+        }
+
+        var has = item.HasImage(ImageType.Primary, 0);
+        if (has ? !ImageIsAnother(item.GetProviderId(HeldImage), local, described) : !local.Image)
         {
             return;
         }
 
         try
         {
+            if (has)
+            {
+                item.ProviderIds.Remove(HeldImage);
+                await item.DeleteImageAsync(ImageType.Primary, 0).ConfigureAwait(false);
+                if (!local.Image)
+                {
+                    return;
+                }
+            }
+
             var (image, format) = await engine.TitleImageAsync(local.Peer, local.Key, ct).ConfigureAwait(false);
             using var stream = new MemoryStream(image);
             await _providers.SaveImage(item, stream, "image/" + format, ImageType.Primary, null, ct).ConfigureAwait(false);
+            // The revision read before it was asked for: an image replaced
+            // meanwhile comes with another, at the next reading.
+            item.SetProviderId(HeldImage, HeldUnder(local));
             await _library.UpdateItemAsync(item, parent, ItemUpdateType.ImageUpdate, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -2374,6 +2395,27 @@ public sealed class StandIns : IHostedService, IDisposable
             _log.LogInformation("MSFP: the image of a paired server's local title couldn't be fetched: {Message}", e.Message);
         }
     }
+
+    /// <summary>
+    /// Where a local title's stand-in says which image it holds, among its
+    /// provider IDs, so that it is kept and goes with the item: "r", then
+    /// the revision the image was fetched under, if it had one.
+    /// </summary>
+    internal const string HeldImage = "msfp-image";
+
+    internal static string HeldUnder(LocalTitle local) => "r" + local.ImageRevision;
+
+    /// <summary>
+    /// Whether the image a local title's stand-in holds isn't its owner's any
+    /// more (OMLP listing 4.4): its revision appeared, changed or
+    /// disappeared; it has none, and the title was described anew
+    /// (<paramref name="described"/>); or the title has no image now.
+    /// <paramref name="held"/> is null for an image kept before the plugin
+    /// noted revisions, or not fetched by it.
+    /// </summary>
+    internal static bool ImageIsAnother(string? held, LocalTitle local, bool described) =>
+        !local.Image ? held is not null
+            : (held ?? "r") != HeldUnder(local) || (string.IsNullOrEmpty(local.ImageRevision) && described);
 
     // The holder's copies as the stand-in's sources, best first, each named
     // by its label.

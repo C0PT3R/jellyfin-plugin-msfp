@@ -133,7 +133,7 @@ public sealed class JellyfinCatalogSource : ICatalogSource
     }
 
     /// <summary>A film's or a series' key as the plugin gives it, and what a local title carries.</summary>
-    internal sealed record Keyed(VideoKey Key, IReadOnlyDictionary<string, string> Ids, string? Name = null, int Year = 0, bool Image = false);
+    internal sealed record Keyed(VideoKey Key, IReadOnlyDictionary<string, string> Ids, string? Name = null, int Year = 0, bool Image = false, string? ImageRevision = null);
 
     /// <summary>
     /// A film's or a series' key: the plugin's identity's TMDB title (the
@@ -176,8 +176,11 @@ public sealed class JellyfinCatalogSource : ICatalogSource
                 return null;
             }
 
+            // Its image's revision: opaque, a new one whenever the file is another.
+            var image = item.HasImage(ImageType.Primary);
             return new Keyed(new VideoKey(kind, "local", Local: local), new Dictionary<string, string>(), name,
-                item.ProductionYear is >= 1800 and <= 9999 ? item.ProductionYear.Value : 0, item.HasImage(ImageType.Primary));
+                item.ProductionYear is >= 1800 and <= 9999 ? item.ProductionYear.Value : 0,
+                image, image && LocalImage.Stamp(item) is { } stamp ? opaque("image " + stamp) : null);
         }
 
         return null;
@@ -194,26 +197,8 @@ public sealed class JellyfinCatalogSource : ICatalogSource
         return providers.GetValueOrDefault("Tvdb") is { } t && MsfpVideo.OtherId("tvdb", t) ? long.Parse(t, CultureInfo.InvariantCulture) : null;
     }
 
-    /// <summary>A local title's name as sent: plain text on one line, trimmed, at most <see cref="MaxLocalName"/> characters.</summary>
-    internal static string LocalName(string? name)
-    {
-        var s = new string((name ?? string.Empty).Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
-        while (s.Contains("  ", StringComparison.Ordinal))
-        {
-            s = s.Replace("  ", " ", StringComparison.Ordinal);
-        }
-
-        if (s.Length > MaxLocalName)
-        {
-            s = s[..MaxLocalName].TrimEnd();
-            if (s.Length > 0 && char.IsHighSurrogate(s[^1]))
-            {
-                s = s[..^1];
-            }
-        }
-
-        return s;
-    }
+    /// <summary>A local title's name as sent: cleaned as OMLP says (base 2.1), at most <see cref="MaxLocalName"/> characters.</summary>
+    internal static string LocalName(string? name) => global::Msfp.Protocol.Music.CleanName(name ?? string.Empty, MaxLocalName);
 
     /// <summary>A TMDB ID as a title key takes it: 1 to 9,999,999,999, no leading zero; null otherwise.</summary>
     internal static long? TmdbId(string? id)
@@ -323,7 +308,7 @@ public sealed class JellyfinCatalogSource : ICatalogSource
     }
 
     private static CatalogEntry Titled(CatalogEntry e, Keyed k, BaseItem item) =>
-        k.Key.Scheme == "local" ? e with { Name = k.Name, Year = k.Year, Image = k.Image, ImageItem = k.Image ? item.Id : null } : e;
+        k.Key.Scheme == "local" ? e with { Name = k.Name, Year = k.Year, Image = k.Image, ImageRevision = k.ImageRevision, ImageItem = k.Image ? item.Id : null } : e;
 
     private IReadOnlyList<Copy> Copies(Guid item) => _copies?.CopiesOf(item) ?? [];
 

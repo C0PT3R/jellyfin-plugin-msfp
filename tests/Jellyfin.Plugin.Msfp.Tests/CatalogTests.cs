@@ -110,12 +110,12 @@ public class CatalogTests
     public async Task ExtrasAndLocalTitles()
     {
         var c = Catalog(out _,
-            new CatalogEntry("aaaa", "movie/local/q3Zp0Lw8q3Zp0Lw8q3Zp0L", "movie") { Copies = [C("l1")], Name = "Home Movie", Year = 1999, Image = true, ImageItem = Poster },
+            new CatalogEntry("aaaa", "movie/local/q3Zp0Lw8q3Zp0Lw8q3Zp0L", "movie") { Copies = [C("l1")], Name = "Home Movie", Year = 1999, Image = true, ImageRevision = "rev1", ImageItem = Poster },
             new CatalogEntry("aaaa", "movie/tmdb/348/x/Tr7aQ1Tr7aQ1Tr7aQ1Tr7a", "extra") { Copies = [C("x1")], ExtraType = "trailer" },
             new CatalogEntry("cccc", "series/tvdb/81189", "series") { Ids = new Dictionary<string, string> { ["imdb"] = "tt0903747" } });
         var titles = (await c.TitlesAsync(["aaaa", "cccc"], "", 10, default)).Titles.Cast<VideoTitle>().ToDictionary(t => t.Key);
         var local = titles["movie/local/q3Zp0Lw8q3Zp0Lw8q3Zp0L"];
-        Assert.Equal(("Home Movie", 1999, true), (local.Name, local.Year, local.Image));
+        Assert.Equal(("Home Movie", 1999, true, "rev1"), (local.Name, local.Year, local.Image, local.ImageRevision));
         Assert.Equal("trailer", titles["movie/tmdb/348/x/Tr7aQ1Tr7aQ1Tr7aQ1Tr7a"].ExtraType);
         Assert.Equal("tt0903747", titles["series/tvdb/81189"].Ids!["imdb"]);
         Assert.Equal([0xFF, 0xD8, 0xFF], await c.ImageAsync("movie/local/q3Zp0Lw8q3Zp0Lw8q3Zp0L", default));
@@ -212,6 +212,8 @@ public class CatalogTests
     [InlineData("  two  spaces\n", "two spaces")]
     [InlineData("", "")]
     [InlineData(null, "")]
+    [InlineData("a\u202Eb\u200Bc", "abc")] // what shows nothing goes
+    [InlineData("\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645")] // a joiner a word needs stays
     public void LocalNames(string? name, string sent) => Assert.Equal(sent, JellyfinCatalogSource.LocalName(name));
 
     [Fact]

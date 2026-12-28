@@ -4,6 +4,30 @@ What changed in each release of MSFP Federation for Jellyfin, for the
 owners of the servers it runs on. Each release's notes on GitHub are its
 section here.
 
+## Unreleased
+
+**The picture of a title nobody else knows** (a home video, say) now
+follows its owner's: replaced, added or removed there, it changes on the
+paired servers too, at their next reading. It was fetched once and never
+again. Both servers need this version.
+
+**Fixed:** an extra kept in several libraries could be missing on a
+paired server. It now always comes with its film or series, and shows
+where they do.
+
+**Fixed:** names in scripts that need joining characters (Persian,
+say), and flags in names, are no longer altered on their way to a
+paired server.
+
+**Fixed:** a play whose answer was lost on the way is asked for once
+more, and never starts twice on the other server.
+
+**Fixed:** a paired server's list cut short is no longer taken for the
+whole list: the one read before stays until the next reading.
+
+**Fixed:** a server's request to join yours through a group could take
+up to 10 minutes to show.
+
 ## 0.13.1 (2026-12-23)
 
 **Fixed:** when a paired server's series took the place of your own (its

@@ -41,6 +41,9 @@ public sealed record CatalogEntry(string Library, string Key, string Kind)
     /// <summary>A local film or series whose image is shared.</summary>
     public bool Image { get; init; }
 
+    /// <summary>What changes with that image (OMLP listing 4.3); null for a title without one.</summary>
+    public string? ImageRevision { get; init; }
+
     /// <summary>The item whose image a local title shares.</summary>
     public Guid? ImageItem { get; init; }
 }
@@ -251,7 +254,7 @@ public sealed class HostCatalog : ICatalog, IImages
                 t.ExtraType ??= e.ExtraType;
                 if (e.Name is { Length: > 0 } && t.Name is null)
                 {
-                    (t.Name, t.Year, t.Image) = (e.Name, e.Year, e.Image);
+                    (t.Name, t.Year, t.Image, t.ImageRevision) = (e.Name, e.Year, e.Image, e.ImageRevision);
                     if (e.ImageItem is { } item)
                     {
                         images[e.Key] = item;

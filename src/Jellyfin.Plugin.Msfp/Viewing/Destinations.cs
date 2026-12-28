@@ -113,18 +113,26 @@ public sealed class Destinations
     /// The titles of each destination library (by its ID), the paired
     /// servers' titles split by where their library goes for their kind: a
     /// film's, its library's films destination; a series' and an episode's,
-    /// its series destination; an extra's, its owner's. Titles of a library
-    /// not shown or not chosen yet go nowhere.
+    /// its series destination; an extra's, its owner's (the library an extra
+    /// is listed under may be another than its film's: OMLP listing 3.5).
+    /// Titles of a library not shown or not chosen yet go nowhere.
     /// </summary>
     internal static Dictionary<string, List<(string Peer, IEnumerable<Title> Titles)>> Split(
         IEnumerable<(string Peer, IEnumerable<Title> Titles)> peers, Func<string, string, StandIns.Shelf, string?> choice)
     {
         var byDestination = new Dictionary<string, Dictionary<string, List<Title>>>(StringComparer.Ordinal);
-        foreach (var (peer, titles) in peers)
+        foreach (var (peer, read) in peers)
         {
+            var titles = read.ToList();
+            var libraries = new Dictionary<string, string?>(StringComparer.Ordinal);
             foreach (var t in titles)
             {
-                if (ShelfOf(t) is not { } shelf || t.Libraries?.FirstOrDefault() is not { Length: > 0 } library
+                libraries[t.Key] = t.Libraries?.FirstOrDefault();
+            }
+
+            foreach (var t in titles)
+            {
+                if (ShelfOf(t) is not { } shelf || LibraryOf(t, libraries) is not { Length: > 0 } library
                     || choice(peer, library, shelf) is not { Length: > 0 } destination)
                 {
                     continue;
@@ -269,6 +277,11 @@ public sealed class Destinations
         lists.GroupBy(l => l.Peer, StringComparer.Ordinal)
             .Select(g => (g.Key, (IEnumerable<Title>)g.SelectMany(l => l.Titles).ToList()))
             .ToList();
+
+    // The library a title goes by: its own; an extra's, its owner's.
+    private static string? LibraryOf(Title t, Dictionary<string, string?> libraries) =>
+        VideoKey.TryParse(t.Key, out var k) && k.Kind == "extra" && k.Parent is { } parent && libraries.TryGetValue(parent.ToString(), out var owner)
+            ? owner : libraries[t.Key];
 
     // A title's kind as a destination is chosen for it: an extra's, its owner's.
     private static StandIns.Shelf? ShelfOf(Title t)

@@ -65,10 +65,11 @@ internal sealed class Playable
 
 /// <summary>
 /// The owner's description of a local title (MSFP video section 3.10): its
-/// name, year and whether it shares an image. Shown as the owner's, never
-/// looked up elsewhere, never passed on.
+/// name, year and whether it shares an image, with that image's revision
+/// when the owner gives one. Shown as the owner's, never looked up
+/// elsewhere, never passed on.
 /// </summary>
-internal sealed record LocalTitle(string Peer, string Key, string Name, int Year, bool Image);
+internal sealed record LocalTitle(string Peer, string Key, string Name, int Year, bool Image, string? ImageRevision = null);
 
 /// <summary>An episode as a stand-in: its place (season, episode), its IDs (tmdb, tvdb, imdb, as Jellyfin's provider IDs), its copies.</summary>
 internal sealed class WantedEpisode
@@ -604,7 +605,7 @@ internal sealed class Wanted
     }
 
     private static LocalTitle? Local(string peer, VideoTitle t) =>
-        string.IsNullOrWhiteSpace(t.Name) ? null : new LocalTitle(peer, t.Key, t.Name.Trim(), t.Year, t.Image);
+        string.IsNullOrWhiteSpace(t.Name) ? null : new LocalTitle(peer, t.Key, t.Name.Trim(), t.Year, t.Image, t.ImageRevision);
 
     private static string Node(VideoKey k) => k.Scheme + ":" + Number(k.Id);
 

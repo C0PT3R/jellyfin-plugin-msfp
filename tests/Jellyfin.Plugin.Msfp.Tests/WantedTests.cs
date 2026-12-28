@@ -232,12 +232,33 @@ public class WantedTests
         var f = w.Films["msfp://paired/local/a/movie/local/q3Zp0Lw8"];
         Assert.Equal(new LocalTitle("a", "movie/local/q3Zp0Lw8", "Summer 2019", 2019, true), f.Local);
         Assert.Equal(0, f.Tmdb);
+        var titled = T("movie/local/q3Zp0Lw8", name: "Summer 2019", image: true);
+        titled.ImageRevision = "rev1";
+        Assert.Equal("rev1", Assert.Single(Of(("a", [titled])).Films.Values).Local!.ImageRevision);
         var s = Assert.Single(w.Series.Values);
         Assert.Equal("Home videos", s.Local!.Name);
         var e = Assert.Single(s.Episodes);
         Assert.Equal("msfp://paired/local/a/series/local/Hk2v9TnA/s1/e3", e.Key);
         Assert.Equal((1, 3), (e.Value.Season, e.Value.Episode));
     }
+
+    // OMLP listing 4.4: a local title's image is dropped, and asked for
+    // again, when its revision appears, changes or disappears; without one,
+    // when the title changes; never when nothing did.
+    [Theory]
+    [InlineData("rone", "one", true, false, false)]
+    [InlineData("rone", "one", true, true, false)] // renamed, its image the same
+    [InlineData("rone", "two", true, false, true)]
+    [InlineData("rone", null, true, false, true)]
+    [InlineData("r", "one", true, false, true)]
+    [InlineData("r", null, true, false, false)]
+    [InlineData("r", null, true, true, true)]
+    [InlineData(null, "one", true, false, true)] // kept by an earlier version
+    [InlineData(null, null, true, false, false)]
+    [InlineData("rone", null, false, false, true)] // the title has none now
+    [InlineData(null, null, false, true, false)] // not one the plugin fetched
+    public void ALocalImageIsFetchedAgainWhenItIsAnother(string? held, string? revision, bool image, bool described, bool another) =>
+        Assert.Equal(another, StandIns.ImageIsAnother(held, new LocalTitle("a", "movie/local/q3Zp0Lw8", "Home", 0, image, revision), described));
 
     [Fact]
     public void ExtrasWaitForPhase7()
