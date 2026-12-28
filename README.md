@@ -61,7 +61,7 @@ A few friends can also form a **group**. Instead of manually pairing every serve
 ## What you need
 
 - Jellyfin 12.0 or later.
-- A publicly reachable HTTPS address for your Jellyfin server, just as when accessing it away from home.
+- An HTTPS address for your Jellyfin server that the other servers can reach: a public one, or one on a VPN or tailnet you share with them (Tailscale, WireGuard...).
 - Another server running this plugin or a compatible MSFP implementation, such as [Overfin](https://github.com/Overfin/server).
 
 Jellyfin's own HTTPS configuration or a reverse proxy will work. A self-signed certificate is also supported.
