@@ -2377,6 +2377,9 @@ public sealed class StandIns : IHostedService, IDisposable
                 await item.DeleteImageAsync(ImageType.Primary, 0).ConfigureAwait(false);
                 if (!local.Image)
                 {
+                    // Deleting the image doesn't save the provider IDs: kept,
+                    // the operator's own image set later would go for it.
+                    await _library.UpdateItemAsync(item, parent, ItemUpdateType.MetadataEdit, ct).ConfigureAwait(false);
                     return;
                 }
             }
