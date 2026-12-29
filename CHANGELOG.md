@@ -4,7 +4,7 @@ What changed in each release of MSFP Federation for Jellyfin, for the
 owners of the servers it runs on. Each release's notes on GitHub are its
 section here.
 
-## Unreleased
+## 0.14.0 (2026-12-28)
 
 **The picture of a title nobody else knows** (a home video, say) now
 follows its owner's: replaced, added or removed there, it changes on the
@@ -27,6 +27,14 @@ whole list: the one read before stays until the next reading.
 
 **Fixed:** a server's request to join yours through a group could take
 up to 10 minutes to show.
+
+**Fixed:** confirming a paired server's new key confirms the one whose
+fingerprint you compared. If yet another key arrived in the meantime, it
+was the one confirmed; now nothing is, and you compare again.
+
+**Fixed:** a server that left a group could stay listed as a member.
+
+**Groups with a long history** are read much faster.
 
 ## 0.13.1 (2026-12-23)
 
