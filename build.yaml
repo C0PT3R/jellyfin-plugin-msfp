@@ -1,7 +1,7 @@
 ---
 name: "MSFP Federation"
 guid: "505184bf-b92c-487f-a406-bf6b3570fb7f"
-version: "0.14.0.0"
+version: "0.15.0.0"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Federate Jellyfin servers over MSFP, the Media Server Federation Protocol"
@@ -17,9 +17,9 @@ artifacts:
 - "Msfp.Describe.dll"
 - "BouncyCastle.Cryptography.dll"
 changelog: >
-  The picture of a title nobody else knows (a home video, say) follows
-  its owner's on paired servers (both need this version). Fixes: extras
-  kept in several libraries no longer go missing; names with joining
-  characters or flags are kept as they are; a play whose answer was lost
-  is asked for again and never starts twice; a new key is confirmed only
-  if it is the one you compared. Jellyfin 12.0 or later.
+  New setting: paired servers can convert their videos for your viewers
+  (off by default; the other server needs no update). Fixes: text and
+  image (PGS) subtitles show while a paired server converts for you, and
+  image subtitles kept in a file beside the video show too; play
+  addresses are https behind an https proxy missing from Jellyfin's known
+  proxies. Jellyfin 12.0 or later.
