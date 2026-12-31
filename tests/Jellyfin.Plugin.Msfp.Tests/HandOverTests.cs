@@ -406,4 +406,15 @@ public class HandOverTests
         Assert.Null(HandOver.Drawn(Url.Replace("Encode", "External", System.StringComparison.Ordinal)));
         Assert.Null(HandOver.Drawn(HandOver.Undrawn(Url)));
     }
+    // Behind an https proxy Jellyfin isn't told about, the file's address is https; never the reverse.
+    [Theory]
+    [InlineData("http", "", "http")]
+    [InlineData("http", "https", "https")]
+    [InlineData("http", "HTTPS, http", "https")]
+    [InlineData("http", "http, https", "http")]
+    [InlineData("http", "javascript", "http")]
+    [InlineData("https", "http", "https")]
+    [InlineData("https", "", "https")]
+    public void TheAddressHasTheClientsScheme(string scheme, string forwarded, string expected) =>
+        Assert.Equal(expected, HandOver.SchemeOf(scheme, forwarded));
 }

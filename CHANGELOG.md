@@ -20,6 +20,10 @@ converting for you (its bitrate cap, for instance).
 when they are a file of their own beside the video. The first time one
 is picked, the play waits a few seconds while your server fetches it.
 
+**Fixed:** behind an HTTPS reverse proxy missing from Jellyfin's known
+proxies, plays were given an `http://` address: sent unencrypted, or not
+playing at all.
+
 ## 0.14.0 (2026-12-28)
 
 **The picture of a title nobody else knows** (a home video, say) now

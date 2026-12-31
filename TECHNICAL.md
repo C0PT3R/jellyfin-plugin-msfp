@@ -300,7 +300,8 @@ engine's defaults). Behind a reverse proxy, set Jellyfin's known proxies
 address the proxy forwards, and so that the plugin's `/Msfp/Subtitle/...`
 and `/Msfp/Relay/...` routes, which answer this machine only (Jellyfin's
 own reads), can tell a request through a proxy on this machine from
-Jellyfin's (SECURITY.md rule 3).
+Jellyfin's (SECURITY.md rule 3). A play's address is https whenever the
+proxy says so (`X-Forwarded-Proto`), known or not.
 
 The engine's records are in the plugin's data folder, `msfp/` (JSON
 files, readable by their owner only, the keys sealed with

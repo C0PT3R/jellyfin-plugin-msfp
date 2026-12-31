@@ -127,6 +127,18 @@ internal static partial class HandOver
     [System.Text.RegularExpressions.GeneratedRegex("[?&]SubtitleStreamIndex=([0-9]{1,5})", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex SubtitleIndex();
 
+    /// <summary>
+    /// The scheme the client used: https too when a reverse proxy says so
+    /// that isn't among Jellyfin's known proxies (Jellyfin then leaves its
+    /// header unread), so that the play's token isn't sent in clear. Never
+    /// http for a request that came by https; a header made up changes only
+    /// its sender's own answer.
+    /// </summary>
+    /// <param name="scheme">The request's, as Jellyfin has it.</param>
+    /// <param name="forwarded">Its X-Forwarded-Proto: several proxies' in order, the client's first.</param>
+    internal static string SchemeOf(string scheme, string? forwarded) =>
+        string.Equals(forwarded?.Split(',')[0].Trim(), "https", StringComparison.OrdinalIgnoreCase) ? "https" : scheme;
+
     /// <summary>Whether a copy's bitrate (size × 8 / duration) is above a cap in kbit/s (0: none).</summary>
     internal static bool OverCap(Copy copy, int capKbps) =>
         capKbps > 0 && StandInStreams.Bitrate(copy) is { } bps && bps > (long)capKbps * 1000;
@@ -661,7 +673,7 @@ public sealed class HandOverFilter : IAsyncActionFilter
         }
 
         var r = context.HttpContext.Request;
-        var address = r.Scheme + "://" + r.Host + r.PathBase + RemotePlays.FilePath(play);
+        var address = HandOver.SchemeOf(r.Scheme, r.Headers["X-Forwarded-Proto"].ToString()) + "://" + r.Host + r.PathBase + RemotePlays.FilePath(play);
         answer.MediaSources = answer.MediaSources.Where(s => string.Equals(s.Id, play.Handle, StringComparison.OrdinalIgnoreCase)).ToArray();
         foreach (var s in answer.MediaSources)
         {

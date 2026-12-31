@@ -64,7 +64,7 @@ A few friends can also form a **group**. Instead of manually pairing every serve
 - An HTTPS address for your Jellyfin server that the other servers can reach: a public one, or one on a VPN or tailnet you share with them (Tailscale, WireGuard...).
 - Another server running this plugin or a compatible MSFP implementation, such as [Overfin](https://github.com/Overfin/server).
 
-Jellyfin's own HTTPS configuration or a reverse proxy will work. A self-signed certificate is also supported.
+Jellyfin's own HTTPS configuration or a reverse proxy will work. Behind a reverse proxy, also add its address to **Known proxies** in Jellyfin's **Dashboard → Networking**. A self-signed certificate is also supported.
 
 ## Getting started
 
