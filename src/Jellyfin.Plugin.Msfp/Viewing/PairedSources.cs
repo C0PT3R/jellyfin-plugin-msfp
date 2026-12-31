@@ -86,6 +86,11 @@ public sealed class PairedSources : IMediaSourceProvider
             }
         }
 
+        if (play is { Way: Way.Hls, Opened: { } opened } && shownAs is null)
+        {
+            return Task.FromResult<IEnumerable<MediaSourceInfo>>([RemotePlays.Clone(opened)]);
+        }
+
         if (play is not { Way: Way.File, Source: { } source } || play.Item != item.Id)
         {
             return Task.FromResult(Enumerable.Empty<MediaSourceInfo>());

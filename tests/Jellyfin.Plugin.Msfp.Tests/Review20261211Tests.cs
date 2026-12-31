@@ -23,6 +23,7 @@ public class Review20261211Tests
             TranscodesAtOnce = 5,
             BurnSubtitles = true,
             PeersThemes = true,
+            PeersConvert = true,
             TmdbKey = "k",
             PeersFilmsLibrary = "abc",
             PeersSeriesLibrary = "def",

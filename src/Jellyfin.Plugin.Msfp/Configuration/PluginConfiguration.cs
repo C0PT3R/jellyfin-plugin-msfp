@@ -61,6 +61,15 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool PeersThemes { get; set; }
 
     /// <summary>
+    /// Whether the paired server holding a title is asked to convert its
+    /// picture when the viewer's device can't play it as it is, instead of
+    /// this server reading the file whole and converting it. Off by default:
+    /// the paired server then learns what the device needs. This server
+    /// still converts when the paired one can't.
+    /// </summary>
+    public bool PeersConvert { get; set; }
+
+    /// <summary>
     /// Whether a title that several of the paired servers' libraries hold,
     /// going into different libraries here, is shown only once (in the first
     /// of them, the operator's own before the plugin's), and a title this

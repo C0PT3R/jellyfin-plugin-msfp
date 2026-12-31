@@ -475,3 +475,10 @@ then live with the build:
   (`PlayReader.Capabilities` is off for MSFP), so a play with
   `capabilities` never reaches the plugin, and a play with no delivery is
   the baseline.
+- **Paired servers converting (2026-12-31)**, checked between two real
+  servers and in jellyfin-web. Two findings on Jellyfin's live streams:
+  a later request (a subtitle track's) finds the source by its ID, and
+  one with the stand-in's ID gets the saved source, so the live one
+  carries the play's handle and only the client's answer shows the
+  stand-in's; and jellyfin-web takes `MediaStreams[DefaultSubtitleStreamIndex]`,
+  by place, so each track must be listed at its index.

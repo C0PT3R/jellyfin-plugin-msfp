@@ -24,6 +24,7 @@ public class OperatorPageTests
     {
         var c = new PluginConfiguration();
         Assert.False(c.BurnSubtitles);
+        Assert.False(c.PeersConvert);
         Assert.Equal(2, c.TranscodesAtOnce);
         Assert.False(c.Discovery);
         Assert.False(c.AllowLoopback);

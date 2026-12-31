@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaBrowser.Common.Net;
+using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Globalization;
@@ -48,7 +51,7 @@ internal static class HandOver
     }
 
     /// <summary>A choice: the holder, the copy, the way, and for HLS what to ask.</summary>
-    internal sealed record Choice(Holder Holder, Copy Copy, Way Way, PlayRequest? Asked, Failure Failure = Failure.None)
+    internal sealed record Choice(Holder Holder, Copy Copy, Way Way, PlayRequest? Asked, Failure Failure = Failure.None, PeerConversion? Conversion = null)
     {
         public static Choice Failed(Failure f) => new(null!, null!, Way.File, null, f);
     }
@@ -59,7 +62,8 @@ internal static class HandOver
     /// <param name="CapKbps">The pairing's bitrate cap (its limits for us); 0 for none.</param>
     /// <param name="Down">It didn't answer lately (its last reading, or a play, failed that way), and hasn't been read since.</param>
     /// <param name="Trusted">The operator trusts it for users with a parental limit (<see cref="Kids"/>).</param>
-    internal sealed record PeerState(bool Free, bool RefusedFile, int CapKbps, bool Down = false, bool Trusted = false);
+    /// <param name="Converts">Its limits let us have transcodes.</param>
+    internal sealed record PeerState(bool Free, bool RefusedFile, int CapKbps, bool Down = false, bool Trusted = false, bool Converts = true);
 
     /// <summary>
     /// The play to make of a title: the holder chosen for the stand-in (its
@@ -120,14 +124,15 @@ internal static class HandOver
     /// What the paired server is asked for the HLS way: within the cap, a
     /// remux (MPEG-TS for the codecs it carries, else fMP4); above it, a
     /// conversion within the cap: H.264 (the baseline's), the audio copied
-    /// when the client plays it, else AAC in two channels.
+    /// when the client plays it, else AAC in two channels. With a
+    /// <paramref name="conversion"/>, a conversion within it (and the cap).
     /// </summary>
-    internal static PlayRequest HlsAsk(string key, Copy copy, int capKbps, bool refusedFile, string audioTrack, Func<string, bool> audioPlayed)
+    internal static PlayRequest HlsAsk(string key, Copy copy, int capKbps, bool refusedFile, string audioTrack, Func<string, bool> audioPlayed, PeerConversion? conversion = null)
     {
         _ = refusedFile;
         var audio = copy.AudioTracks.FirstOrDefault(a => a.Id == audioTrack) ?? copy.AudioTracks.FirstOrDefault(a => a.Default) ?? copy.AudioTracks.FirstOrDefault();
         var request = new PlayRequest { Title = key, VersionId = copy.Id, AudioTrack = audio?.Id ?? string.Empty, StartMs = StandInStreams.Span(copy).StartMs };
-        if (!OverCap(copy, capKbps))
+        if (conversion is null && !OverCap(copy, capKbps))
         {
             var ts = copy.Video?.Codec is null or "h264" or "hevc" or "mpeg2video";
             return request with { Delivery = global::Msfp.Protocol.Playback.DeliveryRemux, MediaType = ts ? "video/mp2t" : "video/mp4" };
@@ -140,12 +145,21 @@ internal static class HandOver
             Transcode = new TranscodeTargets
             {
                 VideoCodec = "h264",
-                MaxBitrateKbps = capKbps,
+                MaxHeight = conversion?.MaxHeight ?? 0,
+                MaxBitrateKbps = conversion is null ? capKbps : capKbps > 0 ? Math.Min(capKbps, conversion.Kbps) : conversion.Kbps,
                 AudioCodec = copyAudio ? global::Msfp.Protocol.Names.Copy : "aac",
                 AudioChannels = copyAudio ? 0 : 2,
             },
         };
     }
+
+    /// <summary>A choice played as its paired server's conversion for the viewer's device.</summary>
+    internal static Choice Converted(Choice choice, PeerConversion conversion, PeerState s, Func<string, bool> audioPlayed) => choice with
+    {
+        Way = Way.Hls,
+        Asked = HlsAsk(choice.Holder.Key, choice.Copy, s.CapKbps, s.RefusedFile, conversion.AudioTrack, audioPlayed, conversion),
+        Conversion = conversion,
+    };
 
     /// <summary>The next step down when a paired server refuses an HLS delivery: a remux becomes a conversion, a conversion the baseline; null after it.</summary>
     internal static PlayRequest? Lower(PlayRequest asked) => asked.Delivery switch
@@ -200,9 +214,15 @@ public sealed class HandOverFilter : IAsyncActionFilter
     private readonly RemotePlays _plays;
     private readonly ILocalizationManager _localization;
     private readonly ILogger<HandOverFilter> _log;
+    private readonly IMediaEncoder _encoder;
+    private readonly INetworkManager _network;
+    private readonly IServerConfigurationManager _config;
 
-    public HandOverFilter(ILibraryManager library, IUserManager users, IMediaSourceManager sources, RemotePlays plays, ILocalizationManager localization, ILogger<HandOverFilter> log)
+    public HandOverFilter(ILibraryManager library, IUserManager users, IMediaSourceManager sources, RemotePlays plays, ILocalizationManager localization, IMediaEncoder encoder, INetworkManager network, IServerConfigurationManager config, ILogger<HandOverFilter> log)
     {
+        _encoder = encoder;
+        _network = network;
+        _config = config;
         _localization = localization;
         _library = library;
         _users = users;
@@ -249,34 +269,60 @@ public sealed class HandOverFilter : IAsyncActionFilter
         // The play this user is on (a seek or a track picked in a
         // conversion, another PlaybackInfo of the same play, by its handle
         // or the ID its client was shown from this device): the same.
+        // A live stream named is the one it is on, not an earlier play of the title.
         var device = context.HttpContext.User.FindFirst("Jellyfin-DeviceId")?.Value;
-        if ((_plays.Tokens.OfHandle(sourceId, user.Id, item.Id) ?? _plays.Tokens.OfShown(sourceId, user.Id, item.Id, device)) is { Way: Way.File } same)
+        var live = string.IsNullOrEmpty(liveStreamId) ? null : _plays.ByLiveStreamId(liveStreamId);
+        if (live is null && (_plays.Tokens.OfHandle(sourceId, user.Id, item.Id) ?? _plays.Tokens.OfShown(sourceId, user.Id, item.Id, device)) is { Way: Way.File } same)
         {
+            // A quality picked since, say: its paired server may be asked to
+            // convert now, once.
+            if (await SwitchAsync(context, same, user, item, args, dto).ConfigureAwait(false) is { } switched)
+            {
+                await HlsAsync(context, next, switched, args, dto).ConfigureAwait(false);
+                return;
+            }
+
             await PlainAsync(context, next, same, args, dto).ConfigureAwait(false);
             return;
         }
 
         // A live stream of the HLS way: kept while its audio track is the
-        // one asked; else closed, and a new playback made with that track.
+        // one asked, and its conversion what the device needs; else closed,
+        // and a new playback made.
+        string? pickedBefore = null;
         string replaces = string.Empty;
         (RemotePlayback Playback, long PositionMs)? replaced = null;
-        if (!string.IsNullOrEmpty(liveStreamId) && _plays.ByLiveStreamId(liveStreamId) is { } live)
+        if (live is not null)
         {
             var asked = audioIndex is { } ai && live.Tracks.TryGetValue(ai, out var track) && track.StartsWith('a') ? track : null;
-            if (asked is null || asked == live.Playback?.AudioTrack)
+            var playing = live.Tracks.Where(t => t.Value == live.Playback?.AudioTrack).Select(t => (int?)t.Key).FirstOrDefault();
+            var sameNeed = !Converts && live.Conversion is null;
+            if (!sameNeed)
             {
-                await next().ConfigureAwait(false);
+                sameNeed = live.ConvertedHere || live.Playback is null || await ChoiceOfAsync(live, item).ConfigureAwait(false) is not { } now
+                    || Need(context, user, item, now, args, dto, audioIndex ?? playing) == live.Conversion;
+            }
+
+            if (sameNeed && (asked is null || asked == live.Playback?.AudioTrack))
+            {
+                // Its own audio track said, whatever the user's settings prefer: the only one in the stream.
+                SetArg(args, dto, "AudioStreamIndex", playing);
+                SetArg(args, dto, "MediaSourceId", live.Handle);
+                Show(await next().ConfigureAwait(false), live);
                 return;
             }
 
-            _log.LogInformation("MSFP: audio track {Track} picked while a paired server converts {Key}: played again with it", asked, live.Key);
+            _log.LogInformation("MSFP: another audio track or quality picked while a paired server converts {Key}: played again", live.Key);
+            audioIndex ??= playing;
+            SetArg(args, dto, "AudioStreamIndex", audioIndex);
+            pickedBefore = live.Copy.Id;
             // The new play names the old one (OMLP playing 2.3): the
             // paired server ends it when the new one starts, and counts the
             // two as one meanwhile. Closing Jellyfin's live stream then
             // stops nothing there.
             replaced = _plays.Detach(live);
             replaces = replaced?.Playback.Id ?? string.Empty;
-            await _sources.CloseLiveStream(liveStreamId).ConfigureAwait(false);
+            await _sources.CloseLiveStream(liveStreamId!).ConfigureAwait(false);
             args["liveStreamId"] = null;
             SetMember(dto, "LiveStreamId", null);
             sourceId = null;
@@ -291,7 +337,7 @@ public sealed class HandOverFilter : IAsyncActionFilter
                 return;
             }
 
-            var picked = _plays.PickedCopy(item, title, sourceId);
+            var picked = pickedBefore ?? _plays.PickedCopy(item, title, sourceId);
             var tracks = _plays.TracksOf(item, title, picked);
             var audioTrack = audioIndex is { } index && tracks.TryGetValue(index, out var t) && t.StartsWith('a') ? t : string.Empty;
             var profile = Member<DeviceProfile>(dto, "DeviceProfile");
@@ -308,9 +354,22 @@ public sealed class HandOverFilter : IAsyncActionFilter
                     return;
             }
 
+            // The device needs another picture: the paired server asked to
+            // convert it, where the operator lets it.
+            var need = Need(context, user, item, choice, args, dto, audioIndex);
+            if (need is not null && states.TryGetValue(choice.Holder.Peer, out var state) && state.Converts
+                && await _plays.ConvertAsync(user.Id, item, Replacing(HandOver.Converted(choice, need, state, HandOver.AudioPlayedBy(profile)), replaces), SubtitleOf(choice, args, dto, user, item), context.HttpContext.RequestAborted).ConfigureAwait(false) is { } converted)
+            {
+                replaced = null; // Ended by the paired server.
+                converted.Shown = title.Chosen == choice.Holder ? _plays.SavedSourceId(item, title, choice) : null;
+                await HlsAsync(context, next, converted, args, dto).ConfigureAwait(false);
+                return;
+            }
+
             if (choice.Way == Way.File)
             {
                 var play = _plays.Mint(user.Id, item, choice);
+                play.ConvertedHere = need is not null;
                 play.Device = device;
                 play.Shown = title.Chosen == choice.Holder ? _plays.SavedSourceId(item, title, choice) : null;
                 _log.LogInformation("MSFP: {Key} handed over as a file from {Peer}", choice.Holder.Key, choice.Holder.Peer);
@@ -323,12 +382,10 @@ public sealed class HandOverFilter : IAsyncActionFilter
             // request.
             var hls = _plays.Mint(user.Id, item, choice with { Asked = choice.Asked! with { Replaces = replaces } });
             hls.Replaced = replaced;
+            hls.Shown = title.Chosen == choice.Holder ? _plays.SavedSourceId(item, title, choice) : null;
+            hls.ConvertedHere = need is not null;
             replaced = null;
-            _log.LogInformation("MSFP: {Key} handed over as HLS from {Peer} ({Delivery})", choice.Holder.Key, choice.Holder.Peer, hls.Asked?.Delivery);
-            context.HttpContext.Items[ItemKey] = hls;
-            args["mediaSourceId"] = hls.Handle;
-            SetMember(dto, "MediaSourceId", hls.Handle);
-            await next().ConfigureAwait(false);
+            await HlsAsync(context, next, hls, args, dto).ConfigureAwait(false);
         }
         finally
         {
@@ -339,6 +396,138 @@ public sealed class HandOverFilter : IAsyncActionFilter
                 _plays.StopDetached(left);
             }
         }
+    }
+
+    // The HLS way: Jellyfin opens the play's source within this request. The
+    // audio track played is said, as it is the only one in the stream: left
+    // to the user's settings, Jellyfin could pick another.
+    private async Task HlsAsync(ActionExecutingContext context, ActionExecutionDelegate next, PlayToken play, IDictionary<string, object?> args, object? dto)
+    {
+        _log.LogInformation("MSFP: {Key} handed over as HLS from {Peer} ({Delivery})", play.Key, play.Peer, play.Asked?.Delivery is { Length: > 0 } d ? d : "the baseline");
+        context.HttpContext.Items[ItemKey] = play;
+        play.Device = context.HttpContext.User.FindFirst("Jellyfin-DeviceId")?.Value;
+        SetArg(args, dto, "MediaSourceId", play.Handle);
+        args["liveStreamId"] = null;
+        SetMember(dto, "LiveStreamId", null);
+        if (play.Tracks.Where(t => t.Value == (play.Playback?.AudioTrack ?? play.Asked?.AudioTrack)).Select(t => (int?)t.Key).FirstOrDefault() is { } audio)
+        {
+            SetArg(args, dto, "AudioStreamIndex", audio);
+        }
+
+        play.Shown ??= play.Item.ToString("N");
+        Show(await next().ConfigureAwait(false), play);
+    }
+
+    // The client sees the stand-in's source for the copy (its trickplay, its
+    // version); Jellyfin's own URLs in the answer keep the handle.
+    private static void Show(ActionExecutedContext done, PlayToken play)
+    {
+        if (play.Shown is { } shown && done.Result is ObjectResult { Value: PlaybackInfoResponse answer })
+        {
+            foreach (var s in answer.MediaSources.Where(s => string.Equals(s.Id, play.Handle, StringComparison.OrdinalIgnoreCase)))
+            {
+                s.Id = shown;
+            }
+        }
+    }
+
+    private static bool Converts => Plugin.Instance?.Configuration.PeersConvert == true;
+
+    private static HandOver.Choice Replacing(HandOver.Choice choice, string replaces) => choice with { Asked = choice.Asked! with { Replaces = replaces } };
+
+    // A live play's holder and copy, as a choice; null when no longer held.
+    private async Task<HandOver.Choice?> ChoiceOfAsync(PlayToken play, MediaBrowser.Controller.Entities.BaseItem item) =>
+        (await _plays.TitleAsync(item, CancellationToken.None).ConfigureAwait(false))?.Holders.FirstOrDefault(h => h.Peer == play.Peer) is { } holder
+            ? new HandOver.Choice(holder, play.Copy, play.Way, play.Asked) : null;
+
+    // A file being played whose device now needs its picture converted (a
+    // lower quality picked): the paired server's conversion in its place;
+    // null when nothing changes. Asked once per play.
+    private async Task<PlayToken?> SwitchAsync(ActionExecutingContext context, PlayToken play, Jellyfin.Database.Implementations.Entities.User user, MediaBrowser.Controller.Entities.BaseItem item, IDictionary<string, object?> args, object? dto)
+    {
+        if (!Converts || play.ConvertedHere || await ChoiceOfAsync(play, item).ConfigureAwait(false) is not { } choice
+            || Need(context, user, item, choice, args, dto, Arg<int?>(args, "audioStreamIndex") ?? Member<int?>(dto, "AudioStreamIndex")) is not { } need)
+        {
+            return null;
+        }
+
+        var states = await _plays.PeerStatesAsync(CancellationToken.None).ConfigureAwait(false);
+        var audioPlayed = HandOver.AudioPlayedBy(Member<DeviceProfile>(dto, "DeviceProfile"));
+        var converted = states.TryGetValue(play.Peer, out var s) && s.Converts
+            ? await _plays.ConvertAsync(user.Id, item, Replacing(HandOver.Converted(choice, need, s, audioPlayed), play.Playback?.Id ?? string.Empty), SubtitleOf(choice, args, dto, user, item), context.HttpContext.RequestAborted).ConfigureAwait(false)
+            : null;
+        if (converted is null)
+        {
+            play.ConvertedHere = true;
+            return null;
+        }
+
+        // Ended by the paired server as the conversion started.
+        _plays.Detach(play);
+        _plays.Tokens.Drop(play);
+        converted.Shown = play.Shown;
+        return converted;
+    }
+
+    // What the device needs of the choice's copy, by Jellyfin's decision with
+    // this request's options (as its PlaybackInfo makes them); null when the
+    // setting is off, the request can't take a live stream, or the paired
+    // server needn't be asked.
+    private PeerConversion? Need(ActionExecutingContext context, Jellyfin.Database.Implementations.Entities.User user, MediaBrowser.Controller.Entities.BaseItem item, HandOver.Choice choice, IDictionary<string, object?> args, object? dto, int? audioIndex)
+    {
+        bool Option(string name, bool absent) => Arg<bool?>(args, char.ToLowerInvariant(name[0]) + name[1..]) ?? Member<bool?>(dto, name) ?? absent;
+        int? Number(string name) => Arg<int?>(args, char.ToLowerInvariant(name[0]) + name[1..]) ?? Member<int?>(dto, name);
+        if (!Converts || Member<DeviceProfile>(dto, "DeviceProfile") is not { } profile || !Option("AutoOpenLiveStream", false) || !Option("EnableTranscoding", true)
+            || !Jellyfin.Data.UserEntityExtensions.HasPermission(user, Jellyfin.Database.Implementations.Enums.PermissionKind.EnableVideoPlaybackTranscoding))
+        {
+            return null;
+        }
+
+        var limit = Number("MaxStreamingBitrate") ?? profile.MaxStreamingBitrate;
+        var remote = user.RemoteClientBitrateLimit is > 0 and var own ? own : _config.Configuration.RemoteClientBitrateLimit;
+        if (remote > 0 && context.HttpContext.Connection.RemoteIpAddress is { } from && !_network.IsInLocalNetwork(from.IsIPv4MappedToIPv6 ? from.MapToIPv4() : from))
+        {
+            limit = Math.Min(limit ?? remote, remote);
+        }
+
+        var source = _plays.FileSource(item, choice);
+        _sources.SetDefaultAudioAndSubtitleStreamIndices(item, source, user);
+        return PeerConversion.Of(source, choice.Copy, StandIns.TracksOf(choice.Copy), new MediaOptions
+        {
+            Context = EncodingContext.Streaming,
+            ItemId = item.Id,
+            Profile = profile,
+            MediaSourceId = source.Id,
+            AudioStreamIndex = audioIndex,
+            SubtitleStreamIndex = Number("SubtitleStreamIndex"),
+            MaxAudioChannels = Number("MaxAudioChannels"),
+            MaxBitrate = limit,
+            EnableDirectPlay = Option("EnableDirectPlay", true),
+            AllowVideoStreamCopy = Option("AllowVideoStreamCopy", true),
+            AllowAudioStreamCopy = Option("AllowAudioStreamCopy", true),
+            AlwaysBurnInSubtitleWhenTranscoding = Member<bool?>(dto, "AlwaysBurnInSubtitleWhenTranscoding") ?? false,
+        }, _encoder, _log);
+    }
+
+    // The subtitle track the viewer gets (asked, else by the user's settings); null for none.
+    private string? SubtitleOf(HandOver.Choice choice, IDictionary<string, object?> args, object? dto, Jellyfin.Database.Implementations.Entities.User user, MediaBrowser.Controller.Entities.BaseItem item)
+    {
+        var index = Arg<int?>(args, "subtitleStreamIndex") ?? Member<int?>(dto, "SubtitleStreamIndex");
+        if (index is null)
+        {
+            var source = _plays.FileSource(item, choice);
+            _sources.SetDefaultAudioAndSubtitleStreamIndices(item, source, user);
+            index = source.DefaultSubtitleStreamIndex;
+        }
+
+        return index is { } i && StandIns.TracksOf(choice.Copy).TryGetValue(i, out var track) && track.StartsWith('s') ? track : null;
+    }
+
+    // Jellyfin takes these from the query's arguments first, then the body.
+    private static void SetArg(IDictionary<string, object?> args, object? dto, string name, object? value)
+    {
+        args[char.ToLowerInvariant(name[0]) + name[1..]] = value;
+        SetMember(dto, name, value);
     }
 
     // Jellyfin's universal audio route (jellyfin-web's audio player: a
@@ -455,15 +644,9 @@ public sealed class HandOverFilter : IAsyncActionFilter
         foreach (var s in answer.MediaSources)
         {
             s.Path = address;
-
-            // The client sees the stand-in's source for the copy (its
-            // trickplay, its version), Jellyfin's own URLs in the answer
-            // keep the handle.
-            if (play.Shown is { } shown)
-            {
-                s.Id = shown;
-            }
         }
+
+        Show(done, play);
 
         if (answer.MediaSources.Count == 0 && answer.ErrorCode is null)
         {

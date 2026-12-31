@@ -32,6 +32,7 @@ starts at its strictest:
   pairing and per group.
 - **Burned subtitles** for paired servers: off.
 - **Paired servers' theme songs and videos**: off.
+- **Paired servers converting for this server's viewers**: off.
 - **The discovery document** (`/.well-known/msfp`): off.
 - **Paired servers on this machine** (loopback): refused. Link-local,
   unspecified, multicast and reserved addresses stay refused whatever this
@@ -257,8 +258,9 @@ starts at its strictest:
 - When your viewers play a paired server's title, the usual way is the
   file as it is, read by byte ranges and converted here when needed, so
   that server learns little of your viewers' devices. When it converts for
-  you instead (several files, its bitrate cap, a refused file), it learns
-  what the device can't play; one viewing can make several plays. With
-  themes on, it learns which title page was opened.
+  you instead (several files, its bitrate cap, a refused file, or any
+  picture the device can't play once you let paired servers convert), it
+  learns the bitrate and size asked for and so what the device can't play;
+  one viewing can make several plays. With themes on, it learns which title page was opened.
 - A viewer handed a plain file can save it through its token, as with a
   local file Jellyfin plays directly.

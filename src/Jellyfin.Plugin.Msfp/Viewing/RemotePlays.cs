@@ -56,6 +56,9 @@ public sealed class RemotePlays : IHostedService, IDisposable
     private readonly ConcurrentDictionary<string, bool> _refusedFile = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _busyUntil = new(StringComparer.Ordinal);
 
+    // The subtitle formats a paired server was found not to serve apart (until its catalog is read again).
+    private readonly ConcurrentDictionary<(string Peer, string Format), bool> _notApart = new();
+
     // Paired servers a play found down, and when: until a reading after it.
     private readonly ConcurrentDictionary<string, DateTimeOffset> _downSince = new(StringComparer.Ordinal);
     private Timer? _sweep;
@@ -177,7 +180,7 @@ public sealed class RemotePlays : IHostedService, IDisposable
     {
         _ = peer;
         var free = !busyLately && (theirs is null || holding < theirs.Streams);
-        return new HandOver.PeerState(free, refusedFile, theirs?.BitrateKbps ?? 0, down, trusted);
+        return new HandOver.PeerState(free, refusedFile, theirs?.BitrateKbps ?? 0, down, trusted, theirs is null || theirs.Transcodes > 0);
     }
 
     /// <summary>
@@ -200,7 +203,7 @@ public sealed class RemotePlays : IHostedService, IDisposable
     internal PlayToken Mint(Guid user, BaseItem item, HandOver.Choice choice)
     {
         var tracks = StandIns.TracksOf(choice.Copy);
-        var play = Tokens.Mint(user, item.Id, choice.Holder.Peer, choice.Holder.Key, choice.Copy, choice.Way, choice.Asked, tracks);
+        var play = Tokens.Mint(user, item.Id, choice.Holder.Peer, choice.Holder.Key, choice.Copy, choice.Way, choice.Asked, tracks, choice.Conversion);
         if (choice.Way == Way.File)
         {
             var (source, _) = _standIns.SourceFor(item, choice.Holder, choice.Copy, play.Handle, s => Loopback() + SubtitlePath(play, s));
@@ -474,7 +477,9 @@ public sealed class RemotePlays : IHostedService, IDisposable
     {
         var engine = _host.Engine ?? throw new InvalidOperationException("Federation is off on this server.");
         var asked = play.Asked ?? throw new InvalidOperationException("Not a play of the HLS way.");
-        RemotePlayback? playback = null;
+
+        // A conversion for the viewer's device: playing already (ConvertAsync).
+        var playback = play.Playback;
         while (playback is null)
         {
             try
@@ -515,45 +520,138 @@ public sealed class RemotePlays : IHostedService, IDisposable
         Previews(engine, play);
         _log.LogInformation("MSFP: playing {Key} from {Peer} ({Method}, {Protocol})", play.Key, play.Peer, playback.Method, playback.Protocol);
         var source = HlsSource(item, play, playback, Loopback());
+
+        play.Opened = Clone(source);
         return new PairedLiveStream(this, play, source);
     }
 
     /// <summary>
+    /// Asks a choice's paired server to convert the copy for the viewer's
+    /// device (<see cref="HandOver.Converted"/>), before Jellyfin is told
+    /// anything: refused lower down to the baseline. Null when it doesn't (no
+    /// transcode free there, refused, unreachable), and this server converts.
+    /// The play is minted with its playback started.
+    /// </summary>
+    internal async Task<PlayToken?> ConvertAsync(Guid user, BaseItem item, HandOver.Choice choice, string? subtitle, CancellationToken ct)
+    {
+        var format = choice.Copy.SubtitleTracks.FirstOrDefault(s => s.Id == subtitle)?.Format;
+        if (_host.Engine is not { } engine || (format is not null && _notApart.ContainsKey((choice.Holder.Peer, format))))
+        {
+            return null;
+        }
+
+        for (var asked = choice.Asked; asked is not null; asked = HandOver.Lower(asked))
+        {
+            try
+            {
+                var playback = await engine.PlayAsync(choice.Holder.Peer, asked, ct).ConfigureAwait(false);
+                if (subtitle is not null && !choice.Copy.SubtitleTracks.Any(s => s.Id == subtitle && Apart(s, playback, true)))
+                {
+                    // The track picked comes with the file only: no need to
+                    // ask this server again for one of its format.
+                    _notApart[(choice.Holder.Peer, format ?? string.Empty)] = true;
+                    _log.LogInformation("MSFP: {Peer} doesn't serve subtitle {Track} of {Key} apart: converted here", choice.Holder.Peer, subtitle, choice.Holder.Key);
+                    await StopQuietlyAsync(engine, playback.Id, asked.StartMs).ConfigureAwait(false);
+                    return null;
+                }
+
+                var play = Mint(user, item, choice with { Asked = asked });
+                play.Playback = playback;
+                play.FirstRead = play.Touched = DateTimeOffset.UtcNow;
+                return play;
+            }
+            catch (MsfpException e) when (e.Code is MsfpError.DeliveryRefused or MsfpError.TargetRefused)
+            {
+                _log.LogInformation("MSFP: {Peer} refused to convert {Key} as asked ({Code})", choice.Holder.Peer, choice.Holder.Key, e.Code);
+            }
+            catch (MsfpException e)
+            {
+                // Busy says its transcodes are used, not its streams: the
+                // file may still be played, so it isn't remembered as busy.
+                if (DownOrCode(e) is not (MsfpError.ServerBusy or MsfpError.StreamLimitReached))
+                {
+                    Remember(choice.Holder.Peer, e);
+                }
+
+                _log.LogInformation("MSFP: {Peer} doesn't convert {Key} now ({Code}): converted here", choice.Holder.Peer, choice.Holder.Key, e.Code);
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    // Whether a subtitle track is given beside the stream: served apart by
+    // the paired server, and, where the plain file can be had instead, not
+    // PGS, which Jellyfin's ffmpeg reads from a file only.
+    private static bool Apart(CopySubtitle s, RemotePlayback p, bool converted) =>
+        p.Subtitles.Any(x => x.Id == s.Id) && !(converted && StandInStreams.SubtitleCodec(s.Format) == "PGSSUB");
+
+    /// <summary>A choice's copy as the plain file's source, for a decision on it only.</summary>
+    internal MediaSourceInfo FileSource(BaseItem item, HandOver.Choice choice)
+    {
+        var (source, _) = _standIns.SourceFor(item, choice.Holder, choice.Copy, item.Id.ToString("N"), _ => string.Empty);
+        source.SupportsDirectPlay = true;
+        return source;
+    }
+
+    /// <summary>
     /// The source of a play of the HLS way: the relay route, the copy's
-    /// picture as sent (its own, or converted to H.264 within the cap) and
-    /// the one audio track played, then the subtitle tracks served apart.
+    /// picture as sent (its own, or converted to H.264 within what was
+    /// asked), the audio track played and the copy's other tracks, each at
+    /// the Index the stand-in's saved source shows it at, which is its place
+    /// in the list too (jellyfin-web finds the default subtitle by place).
+    /// Only the picture and the audio played are in the stream: Jellyfin's
+    /// ffmpeg finds one by its place among those of its Path, so the others
+    /// have another. Another audio track picked makes a new play
+    /// (<see cref="HandOverFilter"/>), and so does a subtitle track that
+    /// isn't served apart, listed only where the plain file can be had
+    /// instead.
     /// </summary>
     internal static MediaSourceInfo HlsSource(BaseItem item, PlayToken play, RemotePlayback p, string loopback)
     {
         var copy = play.Copy;
         var converted = p.Method == global::Msfp.Protocol.Playback.MethodTranscode;
         var t = play.Asked?.Transcode;
+        var indexes = StandInStreams.Of(copy, _ => null, _ => string.Empty).Tracks;
         var streams = new List<MediaStream>();
-        foreach (var s in copy.SubtitleTracks.Where(s => p.Subtitles.Any(x => x.Id == s.Id)))
+        MediaStream? picture = null, sound = null;
+        void Add(MediaStream st, string track)
         {
-            var st = StandInStreams.Subtitle(s, _ => null);
-            st.Index = streams.Count;
-            st.IsExternal = true;
-            st.Codec = s.Format == "pgs" ? "PGSSUB" : "webvtt";
-            st.Path = loopback + SubtitlePath(play, s);
+            st.Index = indexes.GetValueOrDefault(track, streams.Count);
             streams.Add(st);
         }
 
-        var at = streams.Count;
+        static string? Three(string? language) => language is { Length: > 0 } l ? Identification.Languages.Three(l) : null;
+        foreach (var s in copy.SubtitleTracks.Where(s => Apart(s, p, play.Conversion is not null)))
+        {
+            var st = StandInStreams.Subtitle(s, l => Three(l));
+            st.IsExternal = true;
+            st.Codec = s.Format == "pgs" ? "PGSSUB" : "webvtt";
+            st.Path = loopback + SubtitlePath(play, s);
+            Add(st, s.Id);
+        }
+
         if (copy.Video is { } v)
         {
             var video = StandInStreams.Video(v, "ts", false);
             if (converted && (t is null || t.VideoCodec != global::Msfp.Protocol.Names.Copy))
             {
-                video = new MediaStream { Type = MediaStreamType.Video, Codec = "h264", Profile = "High", Level = 41, BitDepth = 8, Width = v.Width, Height = v.Height, PixelFormat = "yuv420p", ColorTransfer = "bt709", ColorPrimaries = "bt709", ColorSpace = "bt709" };
+                // At most this size: the asked height, the baseline's 1080 lines.
+                var height = t is null ? Math.Min(v.Height, 1080) : t.MaxHeight > 0 ? Math.Min(v.Height, t.MaxHeight) : v.Height;
+                var width = height < v.Height ? (int)Math.Round(height * (double)v.Width / v.Height / 2) * 2 : v.Width;
+                video = new MediaStream { Type = MediaStreamType.Video, Codec = "h264", Profile = "High", Level = height > 1088 ? 51 : 41, BitDepth = 8, Width = width, Height = height, PixelFormat = "yuv420p", ColorTransfer = "bt709", ColorPrimaries = "bt709", ColorSpace = "bt709" };
                 if (p.MaxBitrateKbps > 0)
                 {
-                    video.BitRate = p.MaxBitrateKbps * 1000;
+                    // The cap is the whole stream's; the picture's share, so
+                    // that Jellyfin, which takes the audio off the device's
+                    // limit, copies it and doesn't convert it again.
+                    video.BitRate = p.MaxBitrateKbps * (play.Conversion is null ? 1000 : 800);
                 }
             }
 
-            video.Index = at++;
-            streams.Add(video);
+            picture = video;
+            Add(video, "v");
         }
 
         if ((copy.AudioTracks.FirstOrDefault(a => a.Id == p.AudioTrack) ?? copy.AudioTracks.FirstOrDefault()) is { } audio)
@@ -562,15 +660,31 @@ public sealed class RemotePlays : IHostedService, IDisposable
             var st = copied
                 ? StandInStreams.Audio(audio, _ => null, false)
                 : new MediaStream { Type = MediaStreamType.Audio, Codec = "aac", Profile = "LC", Channels = 2, ChannelLayout = "stereo", SampleRate = 48000 };
-            st.Language = audio.Language is { Length: > 0 } l ? Identification.Languages.Three(l) : null;
+            st.Language = Three(audio.Language);
             st.IsDefault = true;
-            st.Index = at;
-            streams.Add(st);
+            sound = st;
+            Add(st, audio.Id);
+            foreach (var other in copy.AudioTracks.Where(a => a.Id != audio.Id))
+            {
+                var listed = StandInStreams.Audio(other, l => Three(l), false);
+                listed.IsDefault = false;
+                Add(listed, other.Id);
+            }
+        }
+
+        foreach (var s in copy.SubtitleTracks.Where(s => play.Conversion is not null && !Apart(s, p, true)))
+        {
+            var st = StandInStreams.Subtitle(s, l => Three(l));
+            st.SupportsExternalStream = false;
+            st.IsDefault = false;
+            Add(st, s.Id);
         }
 
         return new MediaSourceInfo
         {
-            Id = item.Id.ToString("N"),
+            // Jellyfin's own URLs (the subtitle tracks') name the play; its
+            // client is shown the stand-in's source (HandOverFilter).
+            Id = play.Handle,
             Name = "From a paired server",
             Protocol = MediaProtocol.Http,
             Path = loopback + "/Msfp/Relay/" + play.Secret + "/master.m3u8",
@@ -585,8 +699,36 @@ public sealed class RemotePlays : IHostedService, IDisposable
             IsInfiniteStream = false,
             RunTimeTicks = StandInStreams.DurationMs(copy) is > 0 and var ms ? ms * TimeSpan.TicksPerMillisecond : item.RunTimeTicks,
             Type = MediaSourceType.Default,
-            MediaStreams = streams,
+            MediaStreams = Placed(streams, picture, sound),
         };
+    }
+
+    private static List<MediaStream> Placed(List<MediaStream> streams, MediaStream? picture, MediaStream? sound)
+    {
+        const string NotInStream = "not-in-stream";
+        var placed = new List<MediaStream>();
+        foreach (var st in streams.OrderBy(s => s.Index))
+        {
+            while (placed.Count < st.Index)
+            {
+                placed.Add(new MediaStream { Type = MediaStreamType.Data, Index = placed.Count, Path = NotInStream });
+            }
+
+            if (st != picture && st != sound)
+            {
+                st.Path ??= NotInStream;
+            }
+
+            placed.Add(st);
+        }
+
+        // The stream has its picture first, whatever the file has.
+        if (picture is not null && sound is not null && sound.Index < picture.Index)
+        {
+            (placed[sound.Index], placed[picture.Index]) = (picture, sound);
+        }
+
+        return placed;
     }
 
     /// <summary>A play of the HLS way by Jellyfin's ID of its live stream (the provider's prefix, then ours), null when none.</summary>
@@ -638,6 +780,11 @@ public sealed class RemotePlays : IHostedService, IDisposable
                 break;
             case CatalogReadEnded { Error: null } read:
                 _refusedFile.TryRemove(read.Peer, out _);
+                foreach (var k in _notApart.Keys.Where(k => k.Peer == read.Peer))
+                {
+                    _notApart.TryRemove(k, out _);
+                }
+
                 break;
         }
     }

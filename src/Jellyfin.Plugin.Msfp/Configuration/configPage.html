@@ -308,6 +308,13 @@
                             </label>
                             <div class="fieldDescription checkboxFieldDescription">Themes of paired servers' titles play on a title's page, as your own do, without the viewer asking. Each one is a playback on the paired server, so that server learns which title's page was opened. Off by default.</div>
                         </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input id="MsfpPeersConvert" name="MsfpPeersConvert" type="checkbox" is="emby-checkbox" />
+                                <span>Let paired servers convert their videos for your viewers</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">When a viewer's device can't play a paired server's video as it is, that server converts it and sends the smaller result, within the transcodes it allows yours. It then learns the bitrate and size the device needs, never who watches. When it can't, this server converts, as it does when this is off. Off by default.</div>
+                        </div>
                         <div class="inputContainer">
                             <label class="inputLabel inputLabelUnfocused" for="MsfpTmdbKey">Your TMDB key (optional)</label>
                             <input id="MsfpTmdbKey" name="MsfpTmdbKey" type="password" is="emby-input" autocomplete="off" />
@@ -2167,6 +2174,7 @@
                         document.querySelector('#MsfpTranscodes').value = config.TranscodesAtOnce == null ? 2 : config.TranscodesAtOnce;
                         document.querySelector('#MsfpBurnSubtitles').checked = !!config.BurnSubtitles;
                         document.querySelector('#MsfpPeersThemes').checked = !!config.PeersThemes;
+                        document.querySelector('#MsfpPeersConvert').checked = !!config.PeersConvert;
                         document.querySelector('#MsfpTmdbKey').value = config.TmdbKey || '';
                         Dashboard.hideLoadingMsg();
                     });
@@ -2185,6 +2193,7 @@
                         config.TranscodesAtOnce = isNaN(most) ? 2 : Math.max(0, Math.min(100, most));
                         config.BurnSubtitles = document.querySelector('#MsfpBurnSubtitles').checked;
                         config.PeersThemes = document.querySelector('#MsfpPeersThemes').checked;
+                        config.PeersConvert = document.querySelector('#MsfpPeersConvert').checked;
                         config.TmdbKey = document.querySelector('#MsfpTmdbKey').value.trim();
                         ApiClient.updatePluginConfiguration(MsfpConfig.pluginUniqueId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);

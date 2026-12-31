@@ -54,7 +54,7 @@ Getting started with a friend is straightforward:
 1. **Pair your servers.** One of you generates a pairing code and sends it to the other. The receiving server uses the code to initiate the connection, and the operator accepts it after verifying the server's fingerprint.
 2. **Choose what to share.** Each server independently decides which libraries the other is allowed to see.
 3. **Browse your libraries.** Shared films and series appear among your own, in your films and series libraries. A series you have in part shows once, with their episodes in it.
-4. **Press play.** Your Jellyfin server reads the file from your friend's server and plays it to your users as it would a file of your own, converting it here when their device needs it. They only communicate with your server, and the remote server never learns their identities.
+4. **Press play.** Your Jellyfin server reads the file from your friend's server and plays it to your users as it would a file of your own, converting it here when their device needs it, or letting your friend's server convert it if you prefer. They only communicate with your server, and the remote server never learns their identities.
 
 A few friends can also form a **group**. Instead of manually pairing every server, members join through a group invitation and establish their connections through the group. Sharing permissions and resource limits can then be managed for the group as a whole.
 
@@ -91,6 +91,7 @@ Under **Settings**, configure:
 - **Transcodes at once:** The maximum number of simultaneous conversions allowed on your server, shared between your own users and remote viewers. The default is 2. Set it to 0 to prevent remote viewers from using transcoding.
 - **Burn subtitles into the picture for paired servers:** Lets a paired server ask for subtitles drawn into the picture, which costs a conversion. Off by default.
 - **Play paired servers' theme songs and videos:** Their titles' themes play on a title's page, as your own do. Each one is a playback on the paired server, so that server learns which title's page was opened. Off by default.
+- **Let paired servers convert their videos for your viewers:** When a device can't play a paired server's video as it is, that server converts it and sends the smaller result, within the transcodes it allows yours. It then learns the bitrate and size the device needs, never who watches. When it can't, your server converts, as it does when this is off. Off by default.
 
 Save your settings. The **This server** tab displays your server's fingerprint, which identifies it to other servers.
 

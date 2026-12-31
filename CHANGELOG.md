@@ -4,6 +4,18 @@ What changed in each release of MSFP Federation for Jellyfin, for the
 owners of the servers it runs on. Each release's notes on GitHub are its
 section here.
 
+## Unreleased
+
+**New setting: Let paired servers convert their videos for your
+viewers** (Settings, off by default). When a device can't play a paired
+server's video as it is, that server converts it, within the transcodes
+it allows yours, and sends the smaller result: less work for your
+server, less to download. When it can't, your server converts, as
+before. The other server needs no update.
+
+**Fixed:** text subtitles didn't show while a paired server was
+converting for you (its bitrate cap, for instance).
+
 ## 0.14.0 (2026-12-28)
 
 **The picture of a title nobody else knows** (a home video, say) now

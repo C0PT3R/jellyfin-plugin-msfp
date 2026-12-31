@@ -629,6 +629,22 @@ own "too many streams" answer), and the way:
   (no holder, busy, the plain file chosen), or is never opened (its
   player went away: when its token lapses).
 
+With "Let paired servers convert their videos for your viewers" on (off
+by default), the HLS way is also taken when the device can't play the
+copy's picture as it is: Jellyfin's own `StreamBuilder` judges the plain
+file with the request's device profile and options, and only a reason
+that has the picture converted counts (a container or a sound alone is
+still dealt with here). The paired server is asked for h264 within the
+device's height, level and bitrate, and the pairing's cap; Jellyfin here
+only copies the result. It is asked before Jellyfin has its answer, so
+that the play falls back to the plain file, converted here, when it
+lends no transcode, is busy, refuses or doesn't answer. It is also
+converted here when the user may not transcode, the device takes no h264
+or allows under 1,000 kbit/s, or the subtitle chosen must be burned in
+or isn't served apart as text (PGS; ASS from another Jellyfin). A play
+already converting is kept while what it needs and its audio track stay
+the same; another quality or track makes a new play that replaces it.
+
 The client sees the play's source under the stand-in's saved source ID,
 so that it finds that source's previews. Jellyfin's playback reports go
 to the paired server as `progress` (at the interval its play's answer

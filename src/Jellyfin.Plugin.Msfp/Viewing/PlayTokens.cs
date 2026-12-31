@@ -55,6 +55,12 @@ internal sealed class PlayToken
     /// <summary>For the HLS way, what the paired server is asked.</summary>
     public PlayRequest? Asked { get; init; }
 
+    /// <summary>What the paired server converts the copy to for the viewer's device (the PeersConvert setting); null when it wasn't asked to for that.</summary>
+    public PeerConversion? Conversion { get; init; }
+
+    /// <summary>The paired server couldn't convert for this play: this server does, and the play doesn't ask again.</summary>
+    public bool ConvertedHere { get; set; }
+
     /// <summary>The copy's track IDs ("v", "a1", "s2"…) by the Index Jellyfin shows them at.</summary>
     public IReadOnlyDictionary<int, string> Tracks { get; init; } = new Dictionary<int, string>();
 
@@ -62,6 +68,9 @@ internal sealed class PlayToken
 
     /// <summary>The source Jellyfin is given for it, its paths the loopback ones (cloned for each request).</summary>
     public MediaBrowser.Model.Dto.MediaSourceInfo? Source { get; set; }
+
+    /// <summary>For the HLS way, once opened: the live stream's source, for the later requests naming its handle (its subtitle tracks).</summary>
+    public MediaBrowser.Model.Dto.MediaSourceInfo? Opened { get; set; }
 
     /// <summary>The first read (the file, a subtitle track), null before.</summary>
     public DateTimeOffset? FirstRead { get; set; }
@@ -134,7 +143,7 @@ internal sealed class PlayTokens
     public IReadOnlyList<PlayToken> All => _bySecret.Values.Where(Live).ToList();
 
     /// <summary>A new play: its secret random, its handle a new GUID's.</summary>
-    public PlayToken Mint(Guid user, Guid item, string peer, string key, Copy copy, Way way, PlayRequest? asked = null, IReadOnlyDictionary<int, string>? tracks = null)
+    public PlayToken Mint(Guid user, Guid item, string peer, string key, Copy copy, Way way, PlayRequest? asked = null, IReadOnlyDictionary<int, string>? tracks = null, PeerConversion? conversion = null)
     {
         var now = _now();
         var t = new PlayToken
@@ -148,6 +157,7 @@ internal sealed class PlayTokens
             Copy = copy,
             Way = way,
             Asked = asked,
+            Conversion = conversion,
             Tracks = tracks ?? new Dictionary<int, string>(),
             Made = now,
             Touched = now,
