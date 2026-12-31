@@ -393,6 +393,17 @@ public class HandOverTests
         var (tokens, _) = Tokens();
         var t = tokens.Mint(Guid.NewGuid(), Guid.NewGuid(), "p", "k", C("x"), Way.File);
         Assert.Equal("/Msfp/Subtitle/" + t.Secret + "/s3.vtt", RemotePlays.SubtitlePath(t, new CopySubtitle("s3", "subrip") { External = true }));
-        Assert.Equal("/Msfp/Subtitle/" + t.Secret + "/s4.sup", RemotePlays.SubtitlePath(t, new CopySubtitle("s4", "pgs") { External = true }));
+
+        // PGS: a file on disk, its path without the play's secret.
+        var pgs = RemotePlays.SubtitleAt("http://127.0.0.1:8096", t, new CopySubtitle("s4", "hdmv_pgs_subtitle") { External = true });
+        Assert.EndsWith(System.IO.Path.Combine("playing", t.Handle, "s4.drawn.sup"), pgs, System.StringComparison.Ordinal);
+        Assert.DoesNotContain(t.Secret, pgs, System.StringComparison.Ordinal);
+        Assert.Equal("http://127.0.0.1:8096/Msfp/Subtitle/" + t.Secret + "/s3.vtt", RemotePlays.SubtitleAt("http://127.0.0.1:8096", t, new CopySubtitle("s3", "subrip")));
+
+        // The track drawn into the picture, taken out of the address when it can't be had.
+        const string Url = "/videos/x/master.m3u8?VideoCodec=h264&SubtitleStreamIndex=4&SubtitleMethod=Encode&x=1";
+        Assert.Equal(4, HandOver.Drawn(Url));
+        Assert.Null(HandOver.Drawn(Url.Replace("Encode", "External", System.StringComparison.Ordinal)));
+        Assert.Null(HandOver.Drawn(HandOver.Undrawn(Url)));
     }
 }

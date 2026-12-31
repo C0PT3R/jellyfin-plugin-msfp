@@ -210,7 +210,10 @@ starts at its strictest:
       is then ended.
     - A subtitle track fetched in parts is bounded as a whole (16 MiB of
       text, 128 MiB of pictures, at most 720 parts), whatever length the
-      paired server gives the copy.
+      paired server gives the copy. A picture track is written to the
+      plugin's data folder, under the play's handle (never its token), its
+      name a checked track ID; it is deleted with the play, and at each
+      start.
 21. What a paired server sends is untrusted: the engine checks catalogs,
     answers and media against MSFP's rules; stand-ins are built from those
     checked facts only; a local title's name and year come from the owner

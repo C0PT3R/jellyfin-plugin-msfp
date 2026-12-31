@@ -482,3 +482,10 @@ then live with the build:
   carries the play's handle and only the client's answer shows the
   stand-in's; and jellyfin-web takes `MediaStreams[DefaultSubtitleStreamIndex]`,
   by place, so each track must be listed at its index.
+- **PGS again (2026-12-31).** Lost in the migration (phase 6): nothing
+  wrote the file, and the format was compared as `pgs`. Found live once
+  it was back: with `-copyts`, a stream starting at 10 seconds had its
+  subtitles drawn 10 seconds early; a seek counted from the track's first
+  subtitle; and a 1920x1080 said for a 1280x720 stream put them below the
+  picture. Checked by frames at 0:43 and 25:16, both ways, and in
+  jellyfin-web.

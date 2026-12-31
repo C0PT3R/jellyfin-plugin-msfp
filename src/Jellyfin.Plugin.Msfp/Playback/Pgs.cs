@@ -81,6 +81,55 @@ internal static class Pgs
         return output.ToArray();
     }
 
+    /// <summary>
+    /// A track on the clock of the video it is drawn into, which starts at
+    /// <paramref name="start"/> (90 kHz) and not at 0 (an HLS stream made by
+    /// Jellyfin: 10 seconds), with an empty set at that start: ffmpeg, told
+    /// to seek, counts from each input's first time, a track's being its
+    /// first subtitle otherwise.
+    /// </summary>
+    public static byte[] On(byte[] track, long start)
+    {
+        var sets = Sets(track) ?? [];
+        using var output = new MemoryStream();
+        if (sets.Count > 0)
+        {
+            // The first set's presentation segment: size and frame rate as
+            // it has them, an epoch's start, no object; then the end.
+            var first = sets[0].Bytes;
+            byte[] size = first.Length >= 18 ? first[13..18] : [0x07, 0x80, 0x04, 0x38, 0x10];
+            byte[] none = [(byte)'P', (byte)'G', 0, 0, 0, 0, 0, 0, 0, 0, 0x16, 0, 11, .. size, 0, 0, 0x80, 0, 0, 0,
+                (byte)'P', (byte)'G', 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0, 0];
+            Shift(none, start);
+            output.Write(none);
+        }
+
+        foreach (var set in sets)
+        {
+            var bytes = (byte[])set.Bytes.Clone();
+            Shift(bytes, start);
+            output.Write(bytes);
+        }
+
+        return output.ToArray();
+    }
+
+    // Whole segments' presentation times, and their decoding times when given, moved.
+    private static void Shift(byte[] segments, long by)
+    {
+        for (var at = 0; at + 13 <= segments.Length; at += 13 + ((segments[at + 11] << 8) | segments[at + 12]))
+        {
+            foreach (var n in new[] { at + 2, at + 6 })
+            {
+                var time = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(segments.AsSpan(n));
+                if (n == at + 2 || time != 0)
+                {
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(segments.AsSpan(n), (uint)(time + by));
+                }
+            }
+        }
+    }
+
     /// <summary>Parts joined into one track, a set the parts share (the 10 seconds) once.</summary>
     public static byte[] Join(IEnumerable<byte[]> parts)
     {

@@ -613,8 +613,8 @@ own "too many streams" answer), and the way:
   playback (`delivery: file`); a read after it ended (a long pause)
   starts it again on the same etag. Embedded audio and subtitles come
   with the bytes, and Jellyfin switches them; external subtitles are
-  fetched apart from the paired server (text joined into WebVTT, PGS
-  written to disk, which Jellyfin reads from there only).
+  fetched apart from the paired server (text joined into WebVTT; PGS
+  as below).
 - **The paired server's HLS**, as Jellyfin's live stream, when the copy
   has several parts, the server refused the plain file since its catalog
   was last read, or the copy's bitrate is above the pairing's cap (the
@@ -644,6 +644,20 @@ or allows under 1,000 kbit/s, or the subtitle chosen must be burned in
 or isn't served apart as text (PGS; ASS from another Jellyfin). A play
 already converting is kept while what it needs and its audio track stay
 the same; another quality or track makes a new play that replaces it.
+
+A PGS track served apart (a file beside the video, or any under the HLS
+way) is fetched when it is picked, and written to disk, where alone
+Jellyfin's ffmpeg reads it: `playing/<the play's handle>/` in the
+plugin's data folder, deleted with the play and at each start.
+PlaybackInfo waits for it, 90 seconds at most; not there by then, or
+refused, the play goes without it. To be drawn into the picture, it is
+put on the video's clock (`Pgs.On`): ffprobe reads the start time of the
+address ffmpeg will read (10 seconds for Jellyfin's own HLS), each set is
+moved by it, and an empty set is added there, as ffmpeg counts a seek
+from each input's first time. A client that draws PGS itself gets the
+track as it is, through Jellyfin's subtitle route. The live source gives
+the picture's size from the paired server's playlist (`RESOLUTION`):
+Jellyfin places the subtitle by it.
 
 The client sees the play's source under the stand-in's saved source ID,
 so that it finds that source's previews. Jellyfin's playback reports go

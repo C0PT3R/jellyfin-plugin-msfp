@@ -51,17 +51,17 @@ public sealed class PairedSources : IMediaSourceProvider
     // handle (Jellyfin's stream, HLS and subtitle routes), for the user it
     // was made for. Nothing otherwise: the stand-in's own source is
     // Jellyfin's, from its saved streams.
-    public Task<IEnumerable<MediaSourceInfo>> GetMediaSources(BaseItem item, CancellationToken cancellationToken)
+    public async Task<IEnumerable<MediaSourceInfo>> GetMediaSources(BaseItem item, CancellationToken cancellationToken)
     {
         if (_http.HttpContext is not { } ctx || !IsStandIn(item))
         {
-            return Task.FromResult(Enumerable.Empty<MediaSourceInfo>());
+            return [];
         }
 
         var play = ctx.Items[HandOverFilter.ItemKey] as PlayToken;
         if (HlsOf(play, item.Id) is { } hls)
         {
-            return Task.FromResult<IEnumerable<MediaSourceInfo>>([hls]);
+            return [hls];
         }
 
         string? shownAs = null;
@@ -86,14 +86,24 @@ public sealed class PairedSources : IMediaSourceProvider
             }
         }
 
+        // Jellyfin's subtitle route: a PGS track is on disk before it reads
+        // it, as it is (not as drawn into the picture).
+        int? read = null;
+        if (play is not null && play.Item == item.Id && ctx.Request.RouteValues.TryGetValue("routeIndex", out var at)
+            && int.TryParse(at?.ToString(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var index))
+        {
+            read = index;
+            await _plays.PictureReadyAsync(play, index, drawn: false, cancellationToken).ConfigureAwait(false);
+        }
+
         if (play is { Way: Way.Hls, Opened: { } opened } && shownAs is null)
         {
-            return Task.FromResult<IEnumerable<MediaSourceInfo>>([RemotePlays.Clone(opened)]);
+            return [AsRead(RemotePlays.Clone(opened), play, read)];
         }
 
         if (play is not { Way: Way.File, Source: { } source } || play.Item != item.Id)
         {
-            return Task.FromResult(Enumerable.Empty<MediaSourceInfo>());
+            return [];
         }
 
         var clone = RemotePlays.Clone(source);
@@ -102,7 +112,18 @@ public sealed class PairedSources : IMediaSourceProvider
             clone.Id = shownAs;
         }
 
-        return Task.FromResult<IEnumerable<MediaSourceInfo>>([clone]);
+        return [AsRead(clone, play, read)];
+    }
+
+    // The PGS track at the index a request reads: its own file.
+    private static MediaSourceInfo AsRead(MediaSourceInfo source, PlayToken play, int? index)
+    {
+        if (source.MediaStreams.FirstOrDefault(s => s.Index == index) is { IsExternal: true, Codec: "PGSSUB" } st && play.Tracks.TryGetValue(st.Index, out var track))
+        {
+            st.Path = PictureFiles.Of(play, track, drawn: false);
+        }
+
+        return source;
     }
 
     /// <summary>The source of a play of the HLS way made for this request and this stand-in (a copy), for Jellyfin to open; null otherwise.</summary>

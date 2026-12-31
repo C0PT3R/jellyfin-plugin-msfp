@@ -115,7 +115,10 @@ internal sealed class PlayToken
     /// <summary>Starting the playback: one at a time.</summary>
     public SemaphoreSlim Starting { get; } = new(1, 1);
 
-    /// <summary>The subtitle tracks read whole, by track.</summary>
+    /// <summary>The PGS tracks fetched to disk (<see cref="PictureFiles"/>), by track: whether each is there.</summary>
+    public ConcurrentDictionary<string, Lazy<System.Threading.Tasks.Task<bool>>> Pictures { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The text subtitle tracks read whole, by track.</summary>
     public ConcurrentDictionary<string, Lazy<System.Threading.Tasks.Task<byte[]?>>> Subtitles { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Where the title starts in the copy (an episode among several in one copy), ms.</summary>

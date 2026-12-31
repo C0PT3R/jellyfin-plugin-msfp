@@ -35,6 +35,20 @@ public class PgsTests
         return output.ToArray();
     }
 
+    // Drawn into a video starting at 10 seconds: every time 10 seconds later,
+    // and an empty set at the video's start.
+    [Fact]
+    public void ATrackIsPutOnTheVideosClock()
+    {
+        byte[] track = [.. Set(5), .. Set(9, 0)];
+        var sets = Pgs.Sets(Pgs.On(track, 10 * 90_000))!;
+        Assert.Equal([10L * 90_000, 15L * 90_000, 19L * 90_000], sets.Select(s => s.Pts));
+        Assert.Equal(Set(15), sets[1].Bytes);
+        Assert.Equal(Set(5)[13..18], sets[0].Bytes[13..18]);
+        Assert.Equal(0, sets[0].Bytes[23]); // no object
+        Assert.Empty(Pgs.On([], 0));
+    }
+
     [Fact]
     public void ATrackIsCutIntoPartsAndJoinedBack()
     {

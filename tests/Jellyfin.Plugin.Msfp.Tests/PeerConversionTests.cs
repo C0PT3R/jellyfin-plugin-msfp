@@ -206,4 +206,29 @@ public class PeerConversionTests
         Assert.True(subtitles["s3"].IsExternal);
         Assert.All(new[] { "s4", "s5" }, id => Assert.False(subtitles[id].IsExternal || subtitles[id].SupportsExternalStream));
     }
+    // Under the pairing's cap the plain file can't be had: PGS comes beside,
+    // as PGS, from disk.
+    [Fact]
+    public void UnderACapPgsIsBesideFromDisk()
+    {
+        var copy = C("hevc", 3840, 2160);
+        var play = new PlayTokens().Mint(Guid.NewGuid(), Guid.NewGuid(), "p", "k", copy, Way.Hls, HandOver.HlsAsk("k", copy, 2000, false, "a1", _ => false), StandIns.TracksOf(copy));
+        var playback = new RemotePlayback
+        {
+            Id = "r", Peer = "p", Method = "transcode", Protocol = "hls", AudioTrack = "a1", MaxBitrateKbps = 2000,
+            Subtitles = [new ServedSubtitle("s3", "text"), new ServedSubtitle("s4", "picture")],
+        };
+        var beside = RemotePlays.HlsSource(new Movie { Id = Guid.NewGuid() }, play, playback, "http://127.0.0.1:8096").MediaStreams.Where(s => s.IsExternal).ToList();
+        Assert.Equal(["webvtt", "PGSSUB"], beside.Select(s => s.Codec));
+        Assert.StartsWith("http://", beside[0].Path, StringComparison.Ordinal);
+        Assert.Equal(PictureFiles.Of(play, "s4", drawn: true), beside[1].Path);
+        Assert.False(beside[1].IsTextSubtitleStream);
+
+        // The size its playlist gives, where Jellyfin draws it.
+        var size = RemotePlays.SizeIn("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,CODECS=\"avc1.64001F,mp4a.40.2\",RESOLUTION=1280x720,VIDEO-RANGE=SDR\nv0.m3u8\n");
+        Assert.Equal((1280, 720), size);
+        Assert.Null(RemotePlays.SizeIn("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000000\nv0.m3u8\n"));
+        var video = RemotePlays.HlsSource(new Movie { Id = Guid.NewGuid() }, play, playback, "http://127.0.0.1:8096", size).MediaStreams.Single(s => s.Type == MediaStreamType.Video);
+        Assert.Equal((1280, 720), (video.Width!.Value, video.Height!.Value));
+    }
 }

@@ -16,6 +16,10 @@ before. The other server needs no update.
 **Fixed:** text subtitles didn't show while a paired server was
 converting for you (its bitrate cap, for instance).
 
+**Fixed:** image subtitles (PGS) didn't show either in that case, nor
+when they are a file of their own beside the video. The first time one
+is picked, the play waits a few seconds while your server fetches it.
+
 ## 0.14.0 (2026-12-28)
 
 **The picture of a title nobody else knows** (a home video, say) now

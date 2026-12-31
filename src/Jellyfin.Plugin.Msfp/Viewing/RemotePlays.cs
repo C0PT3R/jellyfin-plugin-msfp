@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -34,10 +35,13 @@ namespace Jellyfin.Plugin.Msfp.Viewing;
 /// in one copy from its start); the playback stops when Jellyfin's session
 /// stops, or after <see cref="Idle"/> with neither a report nor a read.
 /// </summary>
-public sealed class RemotePlays : IHostedService, IDisposable
+public sealed partial class RemotePlays : IHostedService, IDisposable
 {
     /// <summary>How long a play nobody reports on nor reads lives.</summary>
     public static readonly TimeSpan Idle = TimeSpan.FromMinutes(3);
+
+    /// <summary>How long a play waits for its PGS track; the fetch goes on after it, for the next time it is picked.</summary>
+    public static readonly TimeSpan PictureWait = TimeSpan.FromSeconds(90);
 
     /// <summary>How long a paired server answering busy at a first read is taken for busy.</summary>
     public static readonly TimeSpan BusyFor = TimeSpan.FromMinutes(2);
@@ -49,6 +53,7 @@ public sealed class RemotePlays : IHostedService, IDisposable
     private readonly ILibraryManager _library;
     private readonly PeerPreviews _previews;
     private readonly Federation.Trusted _trust;
+    private readonly MediaBrowser.Controller.MediaEncoding.IMediaEncoder _encoder;
     private readonly ILogger<RemotePlays> _log;
 
     // Remembered: the paired servers that refused delivery file (until their
@@ -63,8 +68,9 @@ public sealed class RemotePlays : IHostedService, IDisposable
     private readonly ConcurrentDictionary<string, DateTimeOffset> _downSince = new(StringComparer.Ordinal);
     private Timer? _sweep;
 
-    public RemotePlays(EngineHost host, StandIns standIns, ISessionManager sessions, IConfigurationManager config, ILibraryManager library, PeerPreviews previews, Federation.Trusted trust, ILogger<RemotePlays> log)
+    public RemotePlays(EngineHost host, StandIns standIns, ISessionManager sessions, IConfigurationManager config, ILibraryManager library, PeerPreviews previews, Federation.Trusted trust, MediaBrowser.Controller.MediaEncoding.IMediaEncoder encoder, ILogger<RemotePlays> log)
     {
+        _encoder = encoder;
         _trust = trust;
         _library = library;
         _previews = previews;
@@ -94,8 +100,14 @@ public sealed class RemotePlays : IHostedService, IDisposable
         // it lapsed): the playback it was to replace, detached from its old
         // play, is stopped, else it holds a stream there until the paired
         // server's idle limit.
+        PictureFiles.ForgetAll();
         Tokens.Dropped = play =>
         {
+            if (!play.Pictures.IsEmpty)
+            {
+                PictureFiles.Forget(play);
+            }
+
             if (PlayTokens.TakeReplaced(play) is { } old)
             {
                 StopDetached(old);
@@ -206,7 +218,7 @@ public sealed class RemotePlays : IHostedService, IDisposable
         var play = Tokens.Mint(user, item.Id, choice.Holder.Peer, choice.Holder.Key, choice.Copy, choice.Way, choice.Asked, tracks, choice.Conversion);
         if (choice.Way == Way.File)
         {
-            var (source, _) = _standIns.SourceFor(item, choice.Holder, choice.Copy, play.Handle, s => Loopback() + SubtitlePath(play, s));
+            var (source, _) = _standIns.SourceFor(item, choice.Holder, choice.Copy, play.Handle, s => SubtitleAt(Loopback(), play, s));
             source.Path = Loopback() + FilePath(play);
             source.RequiresOpening = false;
             source.RequiresClosing = false;
@@ -240,7 +252,7 @@ public sealed class RemotePlays : IHostedService, IDisposable
             // The HLS way: the copy's source under the play's handle, which
             // Jellyfin opens (OpenToken) within the PlaybackInfo request
             // (PairedSources gives it there only).
-            var (source, _) = _standIns.SourceFor(item, choice.Holder, choice.Copy, play.Handle, s => Loopback() + SubtitlePath(play, s));
+            var (source, _) = _standIns.SourceFor(item, choice.Holder, choice.Copy, play.Handle, s => SubtitleAt(Loopback(), play, s));
             play.Source = Openable(source, item, play.Handle);
         }
 
@@ -305,7 +317,105 @@ public sealed class RemotePlays : IHostedService, IDisposable
 
     /// <summary>Where Jellyfin reads a play's subtitle track served apart.</summary>
     internal static string SubtitlePath(PlayToken play, CopySubtitle s) =>
-        "/Msfp/Subtitle/" + play.Secret + "/" + s.Id + (s.Format == "pgs" ? ".sup" : ".vtt");
+        "/Msfp/Subtitle/" + play.Secret + "/" + s.Id + ".vtt";
+
+    /// <summary>Where Jellyfin reads a subtitle track served apart: PGS on disk, text at the route above.</summary>
+    internal static string SubtitleAt(string loopback, PlayToken play, CopySubtitle s) =>
+        IsPictures(s) ? PictureFiles.Of(play, s.Id, drawn: true) : loopback + SubtitlePath(play, s);
+
+    private static bool IsPictures(CopySubtitle s) => StandInStreams.SubtitleCodec(s.Format) == "PGSSUB";
+
+    /// <summary>
+    /// Whether the track at an index of a play's source can be read: a PGS
+    /// track given beside the stream is fetched to disk first, once, for at
+    /// most <see cref="PictureWait"/>; any other is at once.
+    /// </summary>
+    internal async Task<bool> PictureReadyAsync(PlayToken play, int index, bool drawn, CancellationToken ct)
+    {
+        var source = play.Way == Way.File ? play.Source : play.Opened;
+        if (source?.MediaStreams.FirstOrDefault(s => s.Index == index) is not { IsExternal: true, Codec: "PGSSUB" }
+            || !play.Tracks.TryGetValue(index, out var track))
+        {
+            return true;
+        }
+
+        var file = PictureFiles.Of(play, track, drawn);
+        var fetch = play.Pictures.GetOrAdd(file, _ => new Lazy<Task<bool>>(() => FetchPictureAsync(play, track, file, drawn ? source.Path : null)));
+        try
+        {
+            if (await fetch.Value.WaitAsync(PictureWait, ct).ConfigureAwait(false))
+            {
+                return true;
+            }
+
+            // Failed: tried again the next time it is asked for.
+            play.Pictures.TryRemove(new KeyValuePair<string, Lazy<Task<bool>>>(file, fetch));
+        }
+        catch (TimeoutException)
+        {
+            _log.LogInformation("MSFP: subtitle {Track} of {Key} still being fetched from {Peer} after {Wait}", track, play.Key, play.Peer, PictureWait);
+        }
+
+        return false;
+    }
+
+    // A PGS track to its file; on the clock of the video at an address of ours, when given.
+    private async Task<bool> FetchPictureAsync(PlayToken play, string track, string file, string? video)
+    {
+        try
+        {
+            var start = video is null ? null : StartOfAsync(video);
+            if (_host.Engine is not { } engine || await PlaybackForSubtitlesAsync(play, CancellationToken.None).ConfigureAwait(false) is not { } playback
+                || await Subtitles.WholeAsync(engine, playback.Id, track, true, play.Copy.DurationMs, CancellationToken.None).ConfigureAwait(false) is not { } whole)
+            {
+                _log.LogInformation("MSFP: subtitle {Track} of {Key} couldn't be fetched from {Peer}", track, play.Key, play.Peer);
+                return false;
+            }
+
+            if (start is not null)
+            {
+                whole = Playback.Pgs.On(whole, await start.ConfigureAwait(false));
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            await File.WriteAllBytesAsync(file + ".tmp", whole).ConfigureAwait(false);
+            File.Move(file + ".tmp", file, true);
+            if (Tokens.OfHandle(play.Handle) is null)
+            {
+                // The play ended meanwhile.
+                PictureFiles.Forget(play);
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception e)
+        {
+            _log.LogWarning(e, "MSFP: subtitle {Track} of {Key} couldn't be kept for Jellyfin to read", track, play.Key);
+            return false;
+        }
+    }
+
+    // The time a video starts at (90 kHz), as Jellyfin's ffmpeg, reading the
+    // same address, finds it; 0 when it can't be told.
+    private async Task<long> StartOfAsync(string address)
+    {
+        var (data, failed) = await Playback.PgsExtraction.RunAsync(_encoder.ProbePath ?? string.Empty,
+            ["-v", "error", "-protocol_whitelist", "http,tcp", "-show_entries", "format=start_time", "-of", "csv=p=0", address],
+            TimeSpan.FromSeconds(60), 4096, 0).ConfigureAwait(false);
+        if (data is not null && double.TryParse(System.Text.Encoding.ASCII.GetString(data).Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds)
+            && seconds is > 0 and < 86_400)
+        {
+            return (long)(seconds * 90_000);
+        }
+
+        if (data is null)
+        {
+            _log.LogInformation("MSFP: a play's start time couldn't be read ({Failed}): its picture subtitles are taken to start with it", failed);
+        }
+
+        return 0;
+    }
 
     /// <summary>This server's loopback base address, for Jellyfin's own reads.</summary>
     internal string Loopback()
@@ -519,11 +629,37 @@ public sealed class RemotePlays : IHostedService, IDisposable
         play.FirstRead = play.Touched = DateTimeOffset.UtcNow;
         Previews(engine, play);
         _log.LogInformation("MSFP: playing {Key} from {Peer} ({Method}, {Protocol})", play.Key, play.Peer, playback.Method, playback.Protocol);
-        var source = HlsSource(item, play, playback, Loopback());
+        var source = HlsSource(item, play, playback, Loopback(), await SizeAsync(engine, playback, ct).ConfigureAwait(false));
 
         play.Opened = Clone(source);
         return new PairedLiveStream(this, play, source);
     }
+
+    // The picture's size as sent, which the paired server chooses within
+    // what was asked: its playlist says it (MSFP api/host.md). Null when it can't be read.
+    private static async Task<(int Width, int Height)?> SizeAsync(MsfpEngine engine, RemotePlayback playback, CancellationToken ct)
+    {
+        try
+        {
+            var sink = new Subtitles.MemorySink(new Subtitles.Budget(1 << 20));
+            await engine.FetchAsync(playback.Id, new MediaPath { Kind = MediaKind.Master }, string.Empty, sink, ct).ConfigureAwait(false);
+            return sink.Status == 200 ? SizeIn(System.Text.Encoding.UTF8.GetString(sink.Body.ToArray())) : null;
+        }
+        catch (Exception e) when (e is MsfpException or Subtitles.TooLargeException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The picture's size a master playlist gives; null when none, or no size of a video.</summary>
+    internal static (int Width, int Height)? SizeIn(string master) =>
+        Resolution().Match(master) is { Success: true } m
+            && int.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var w)
+            && int.TryParse(m.Groups[2].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var h)
+            && w is > 0 and <= 16_384 && h is > 0 and <= 16_384 ? (w, h) : null;
+
+    [System.Text.RegularExpressions.GeneratedRegex("^#EXT-X-STREAM-INF:.*?[:,]RESOLUTION=([0-9]{1,5})x([0-9]{1,5})", System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex Resolution();
 
     /// <summary>
     /// Asks a choice's paired server to convert the copy for the viewer's
@@ -583,9 +719,9 @@ public sealed class RemotePlays : IHostedService, IDisposable
 
     // Whether a subtitle track is given beside the stream: served apart by
     // the paired server, and, where the plain file can be had instead, not
-    // PGS, which Jellyfin's ffmpeg reads from a file only.
+    // PGS, which that file brings without a fetch.
     private static bool Apart(CopySubtitle s, RemotePlayback p, bool converted) =>
-        p.Subtitles.Any(x => x.Id == s.Id) && !(converted && StandInStreams.SubtitleCodec(s.Format) == "PGSSUB");
+        p.Subtitles.Any(x => x.Id == s.Id) && !(converted && IsPictures(s));
 
     /// <summary>A choice's copy as the plain file's source, for a decision on it only.</summary>
     internal MediaSourceInfo FileSource(BaseItem item, HandOver.Choice choice)
@@ -608,7 +744,7 @@ public sealed class RemotePlays : IHostedService, IDisposable
     /// isn't served apart, listed only where the plain file can be had
     /// instead.
     /// </summary>
-    internal static MediaSourceInfo HlsSource(BaseItem item, PlayToken play, RemotePlayback p, string loopback)
+    internal static MediaSourceInfo HlsSource(BaseItem item, PlayToken play, RemotePlayback p, string loopback, (int Width, int Height)? size = null)
     {
         var copy = play.Copy;
         var converted = p.Method == global::Msfp.Protocol.Playback.MethodTranscode;
@@ -627,8 +763,8 @@ public sealed class RemotePlays : IHostedService, IDisposable
         {
             var st = StandInStreams.Subtitle(s, l => Three(l));
             st.IsExternal = true;
-            st.Codec = s.Format == "pgs" ? "PGSSUB" : "webvtt";
-            st.Path = loopback + SubtitlePath(play, s);
+            st.Codec = IsPictures(s) ? "PGSSUB" : "webvtt";
+            st.Path = SubtitleAt(loopback, play, s);
             Add(st, s.Id);
         }
 
@@ -640,6 +776,7 @@ public sealed class RemotePlays : IHostedService, IDisposable
                 // At most this size: the asked height, the baseline's 1080 lines.
                 var height = t is null ? Math.Min(v.Height, 1080) : t.MaxHeight > 0 ? Math.Min(v.Height, t.MaxHeight) : v.Height;
                 var width = height < v.Height ? (int)Math.Round(height * (double)v.Width / v.Height / 2) * 2 : v.Width;
+                (width, height) = size ?? (width, height);
                 video = new MediaStream { Type = MediaStreamType.Video, Codec = "h264", Profile = "High", Level = height > 1088 ? 51 : 41, BitDepth = 8, Width = width, Height = height, PixelFormat = "yuv420p", ColorTransfer = "bt709", ColorPrimaries = "bt709", ColorSpace = "bt709" };
                 if (p.MaxBitrateKbps > 0)
                 {

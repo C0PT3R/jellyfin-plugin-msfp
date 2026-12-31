@@ -134,14 +134,13 @@ public class PlayController : ControllerBase
         Response.StatusCode = 404;
     }
 
-    /// <summary>A subtitle track served apart, whole: text as WebVTT, pictures as PGS. For this machine only (Jellyfin reads it).</summary>
+    /// <summary>A subtitle track served apart, whole, as WebVTT. For this machine only (Jellyfin reads it).</summary>
     [HttpGet("Msfp/Subtitle/{token}/{track}")]
     public async Task Subtitle(string token, string track)
     {
         FileGuard.Harden(Response);
         var dot = track.LastIndexOf('.');
         var id = dot > 0 ? track[..dot] : track;
-        var pictures = dot > 0 && track[(dot + 1)..] == "sup";
         if (!Loopback() || _plays.Tokens.Find(token) is not { } play || _host.Engine is not { } engine
             || !global::Msfp.Protocol.Playback.TryTrackId(id, 's', out _)
             || await _plays.PlaybackForSubtitlesAsync(play, HttpContext.RequestAborted).ConfigureAwait(false) is not { } playback)
@@ -150,17 +149,16 @@ public class PlayController : ControllerBase
             return;
         }
 
-        var key = (pictures ? "pictures/" : "subtitles/") + id;
-        var whole = await play.Subtitles.GetOrAdd(key, _ => new Lazy<Task<byte[]?>>(() =>
-            Subtitles.WholeAsync(engine, playback.Id, id, pictures, play.Copy.DurationMs, CancellationToken.None))).Value.ConfigureAwait(false);
+        var whole = await play.Subtitles.GetOrAdd(id, _ => new Lazy<Task<byte[]?>>(() =>
+            Subtitles.WholeAsync(engine, playback.Id, id, false, play.Copy.DurationMs, CancellationToken.None))).Value.ConfigureAwait(false);
         if (whole is null)
         {
-            play.Subtitles.TryRemove(key, out _);
+            play.Subtitles.TryRemove(id, out _);
             Response.StatusCode = 404;
             return;
         }
 
-        Response.ContentType = pictures ? "application/octet-stream" : "text/vtt; charset=utf-8";
+        Response.ContentType = "text/vtt; charset=utf-8";
         Response.Headers.CacheControl = "no-store";
         Response.ContentLength = whole.Length;
         await Response.Body.WriteAsync(whole, HttpContext.RequestAborted).ConfigureAwait(false);

@@ -36,7 +36,7 @@ namespace Jellyfin.Plugin.Msfp.Viewing;
 /// or shouldn't be (its bitrate above the pairing's cap: the paired server
 /// converts it, decision 7).
 /// </summary>
-internal static class HandOver
+internal static partial class HandOver
 {
     /// <summary>Why no play could be made.</summary>
     internal enum Failure
@@ -115,6 +115,17 @@ internal static class HandOver
     /// </summary>
     internal static Way WayOf(Copy copy, PeerState s) =>
         copy.Parts is > 1 || s.RefusedFile || OverCap(copy, s.CapKbps) ? Way.Hls : Way.File;
+
+    /// <summary>The subtitle track a conversion's address (Jellyfin's) has drawn into the picture; null for none.</summary>
+    internal static int? Drawn(string? url) =>
+        url is not null && url.Contains("SubtitleMethod=Encode", StringComparison.OrdinalIgnoreCase) && SubtitleIndex().Match(url) is { Success: true } m
+            && int.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var index) ? index : null;
+
+    /// <summary>The same address with no subtitle track.</summary>
+    internal static string Undrawn(string url) => SubtitleIndex().Replace(url, m => m.Value[..^m.Groups[1].Length] + "-1");
+
+    [System.Text.RegularExpressions.GeneratedRegex("[?&]SubtitleStreamIndex=([0-9]{1,5})", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex SubtitleIndex();
 
     /// <summary>Whether a copy's bitrate (size × 8 / duration) is above a cap in kbit/s (0: none).</summary>
     internal static bool OverCap(Copy copy, int capKbps) =>
@@ -308,7 +319,7 @@ public sealed class HandOverFilter : IAsyncActionFilter
                 // Its own audio track said, whatever the user's settings prefer: the only one in the stream.
                 SetArg(args, dto, "AudioStreamIndex", playing);
                 SetArg(args, dto, "MediaSourceId", live.Handle);
-                Show(await next().ConfigureAwait(false), live);
+                await ShowAsync(await next().ConfigureAwait(false), live, context.HttpContext.RequestAborted).ConfigureAwait(false);
                 return;
             }
 
@@ -415,19 +426,30 @@ public sealed class HandOverFilter : IAsyncActionFilter
         }
 
         play.Shown ??= play.Item.ToString("N");
-        Show(await next().ConfigureAwait(false), play);
+        await ShowAsync(await next().ConfigureAwait(false), play, context.HttpContext.RequestAborted).ConfigureAwait(false);
     }
 
     // The client sees the stand-in's source for the copy (its trickplay, its
-    // version); Jellyfin's own URLs in the answer keep the handle.
-    private static void Show(ActionExecutedContext done, PlayToken play)
+    // version); Jellyfin's own URLs in the answer keep the handle. A PGS
+    // track Jellyfin is to draw into the picture is on disk before the client
+    // asks for the video; not to be had, the play goes without it.
+    private async Task ShowAsync(ActionExecutedContext done, PlayToken play, CancellationToken ct)
     {
-        if (play.Shown is { } shown && done.Result is ObjectResult { Value: PlaybackInfoResponse answer })
+        if (done.Result is not ObjectResult { Value: PlaybackInfoResponse answer })
         {
-            foreach (var s in answer.MediaSources.Where(s => string.Equals(s.Id, play.Handle, StringComparison.OrdinalIgnoreCase)))
+            return;
+        }
+
+        foreach (var s in answer.MediaSources.Where(s => string.Equals(s.Id, play.Handle, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (HandOver.Drawn(s.TranscodingUrl) is { } index && !await _plays.PictureReadyAsync(play, index, drawn: true, ct).ConfigureAwait(false))
             {
-                s.Id = shown;
+                _log.LogInformation("MSFP: {Key} plays without the subtitle picked", play.Key);
+                s.TranscodingUrl = HandOver.Undrawn(s.TranscodingUrl!);
+                s.DefaultSubtitleStreamIndex = -1;
             }
+
+            s.Id = play.Shown ?? s.Id;
         }
     }
 
@@ -646,7 +668,7 @@ public sealed class HandOverFilter : IAsyncActionFilter
             s.Path = address;
         }
 
-        Show(done, play);
+        await ShowAsync(done, play, context.HttpContext.RequestAborted).ConfigureAwait(false);
 
         if (answer.MediaSources.Count == 0 && answer.ErrorCode is null)
         {
